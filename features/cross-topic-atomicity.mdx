@@ -1,0 +1,72 @@
+---
+title: "Cross-Topic Atomic Transactions"
+description: "Produce messages to multiple distinct topics in a single, atomic operation."
+---
+
+DRMQ supports native cross-topic atomic transactions. This allows a producer to write messages to multiple different topics as a single, indivisible unit of work. Either all messages are successfully committed and become visible to consumers, or none of them do.
+
+## Why is this important?
+
+In distributed systems, microservices frequently need to update multiple entities simultaneously. For example, in an e-commerce platform, placing an order might require appending a message to an `orders` topic and an `inventory-deductions` topic.
+
+If the broker crashes in between these two writes, the system enters an inconsistent state: an order was placed, but the inventory was never deducted. Cross-topic atomicity guarantees that even if the broker's power cord is pulled mid-write, the system remains perfectly consistent.
+
+## How it works
+
+1. **Intent Phase:** The broker creates a temporary `.atomic-intent` file on disk containing all the messages and their target topics.
+2. **Raft Consensus:** The atomic batch is appended to the Raft log as a single entry and replicated across the cluster.
+3. **Application Phase:** Once a quorum is reached, the leader applies the entry, appending the messages into their respective topic segments.
+4. **Cleanup:** The intent file is safely deleted. If a crash occurs during step 3, the broker will detect the lingering intent file on reboot and replay it idempotently.
+
+## Code Examples
+
+The `sendAtomic()` API is available across all official DRMQ client SDKs. It accepts a map (or dictionary) of topic names to payloads.
+
+<CodeGroup>
+
+```java Java
+import com.drmq.client.DRMQProducer;
+import java.util.Map;
+
+DRMQProducer producer = new DRMQProducer("localhost:9092");
+producer.connect();
+
+Map<String, byte[]> atomicBatch = Map.of(
+    "orders", "new-order-123".getBytes(),
+    "inventory", "deduct-sku-abc".getBytes()
+);
+
+Map<String, Long> offsets = producer.sendAtomic(atomicBatch);
+System.out.println("Committed offsets: " + offsets);
+```
+
+```python Python
+from drmq import DRMQProducer
+
+producer = DRMQProducer("localhost:9092")
+producer.connect()
+
+batch = {
+    "orders": b"new-order-123",
+    "inventory": b"deduct-sku-abc"
+}
+
+offsets = producer.send_atomic(batch)
+print(f"Committed offsets: {offsets}")
+```
+
+```typescript TypeScript
+import { DRMQProducer } from 'drmq-client';
+
+const producer = new DRMQProducer("localhost:9092");
+await producer.connect();
+
+const offsets = await producer.sendAtomic({
+    "orders": Buffer.from("new-order-123"),
+    "inventory": Buffer.from("deduct-sku-abc")
+});
+
+console.log("Committed offsets:", offsets);
+```
+
+</CodeGroup>

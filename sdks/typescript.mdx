@@ -83,6 +83,10 @@ const producer = new DRMQProducer("broker1:9092,broker2:9093,broker3:9094");
   Asynchronously queues `payload` to `topic`. Optionally attach a routing `key`. Returns a `ProduceResponse` — check `.success` before using `.offset`. The client handles leader redirection and connection failover internally.
 </ParamField>
 
+<ParamField path="await sendAtomic(payloads: Record<string, Uint8Array>)" type="Promise<Record<string, number>>">
+  Produces messages to multiple distinct topics as a single, atomic operation. Resolves to a record mapping topic names to their committed offsets.
+</ParamField>
+
 <ParamField path="close()" type="void">
   Destroys the underlying TCP socket and clears any pending response callbacks. Safe to call at any time.
 </ParamField>

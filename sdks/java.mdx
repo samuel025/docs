@@ -92,6 +92,18 @@ DRMQProducer producer = new DRMQProducer();
   Asynchronously queues a raw byte payload with an optional routing key. Pass `null` for `key` to omit it.
 </ParamField>
 
+<ParamField path="sendAtomic(Map<String, byte[]> payloads)" type="CompletableFuture<Map<String, Long>>">
+  Produces messages to multiple distinct topics as a single, atomic operation. Resolves to a map of topic names to their committed log offsets.
+</ParamField>
+
+<ParamField path="setLingerMs(long lingerMs)" type="void">
+  Sets the maximum time in milliseconds the accumulator will wait for more messages before flushing a batch to the network. Default is 5ms.
+</ParamField>
+
+<ParamField path="setBatchSizeBytes(int batchSizeBytes)" type="void">
+  Sets the maximum size in bytes of a single batch before it is eagerly flushed to the network, ignoring the linger time. Default is 16384 (16KB).
+</ParamField>
+
 <ParamField path="isConnected()" type="boolean">
   Returns `true` when the underlying socket is open and the client has a live connection.
 </ParamField>
