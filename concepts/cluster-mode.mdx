@@ -49,7 +49,7 @@ In DRMQ's cluster model:
 - **Single-mode consumers can read from followers.** Consumers that use `setGroupMode(false)` to drive their own offsets skip the leader check and read directly from the local `MessageStore`. This is the supported path for distributing read load across follower nodes.
 
 <Note>
-  Group consumers can move the byte-serving off the leader with `setFetchFromFollowers(true)` (off by default). The leader answers a poll with only the leased offset range and the client fetches it from another node in its bootstrap list, falling back to the leader if that node is unreachable, behind, or missing the data. Ordering, redelivery and the no-duplicate rules are unchanged. It helps when the leader is the bottleneck and followers have spare capacity; each poll costs an extra request, so leave it off otherwise.
+  Group consumers can move the byte-serving off the leader with `setFetchFromFollowers(true)` (off by default). The leader answers a poll with only the leased offset range and the client fetches it from another node in its bootstrap list, falling back to the leader if that node is unreachable, behind, or missing the data. Ordering, redelivery and the no-duplicate rules are unchanged. It helps when the leader is the bottleneck and followers have spare capacity; each poll costs an extra request, so leave it off otherwise. With InfinityLog enabled the leader cannot always work out a lease from local files, so it returns the messages itself and the client uses them as they are.
 </Note>
 
 ## Client Failover and Leader Redirect

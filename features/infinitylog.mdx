@@ -30,7 +30,12 @@ s3.archive.region=us-east-1
 ### Safety and Concurrency
 
 The `InfinityLogResolver` employs several safeguards:
-- **Pagination**: Transparently paginates S3 `ListObjectsV2` requests to support finding archived segments even if the bucket contains hundreds of thousands of files.
+- **Listing is read once**: The list of archived segments for a topic is read from S3 once, with pagination, and then kept current as the broker archives segments, so reads do not list the bucket again.
+- **Readable during upload**: A segment stays readable locally until its upload has finished, and is only then deleted. A failed upload leaves it in place.
+- **Shared archive key**: Every node archives to the same key. An object already there with the same size is another node's upload and is not uploaded again; one with a different size is never overwritten, and the local copy is kept.
+- **Unreachable archive**: If the archive cannot be read, the read returns what it has and the consumer asks again. It never skips past data that exists but could not be fetched.
+- **Bounded local disk**: At most `--s3-max-restored-segments` fetched-back segments stay on disk; the oldest are deleted locally again.
+- **Timeouts**: S3 requests are bounded by `--s3-timeout-ms`.
 - **Concurrent Recovery Protection**: Prevents "thundering herd" problems where multiple consumers requesting the same historical offset simultaneously crash the broker by downloading the same file. It utilizes strict lock-based concurrency and `.tmp` atomic file moves to serialize recovery perfectly.
 
 ## Best Practices

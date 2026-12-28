@@ -113,6 +113,14 @@ InfinityLog allows the broker to natively archive deleted `.log` segments to any
   An optional endpoint override to connect to non-AWS S3 providers. For example: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` (Cloudflare R2) or `http://localhost:9000` (MinIO).
 </ParamField>
 
+<ParamField path="--s3-timeout-ms" type="long" default="120000">
+  Upper bound for one S3 request (an upload, a download or a listing). If the archive does not answer in time the request fails instead of holding a consumer or the retention thread indefinitely. Raise it if your segments are large and your link is slow.
+</ParamField>
+
+<ParamField path="--s3-max-restored-segments" type="int" default="16">
+  How many segments fetched back from the archive are kept on local disk. When the limit is exceeded the oldest restored segments are deleted locally again; they remain in the archive, so nothing is lost.
+</ParamField>
+
 ---
 
 ## Cluster and Raft
@@ -237,3 +245,5 @@ This example uses:
 | `--s3-archive-bucket` | string | _(none)_ | Bucket for Tiered Storage |
 | `--s3-archive-region` | string | `us-east-1` | Region for Tiered Storage |
 | `--s3-archive-endpoint`| string | _(none)_ | Custom S3 endpoint URL |
+| `--s3-timeout-ms` | long | `120000` | Timeout for one S3 request |
+| `--s3-max-restored-segments` | int | `16` | Archived segments kept on local disk after a read |
