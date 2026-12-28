@@ -3,6 +3,19 @@ title: "Changelog"
 description: "What changed in each DRMQ release: breaking changes, fixes, storage and Raft improvements, and known limitations."
 ---
 
+## Unreleased
+
+On `main`, not yet tagged. Consumer groups scale better when several consumers poll at once.
+
+### Performance
+
+- **Group consumers no longer repeat each other's disk reads.** When several consumers in one group polled at the same time, each read the same range from the log and all but one threw the result away, so adding consumers could make a group slower. Reads for fresh messages are now taken one consumer at a time, and each message is read once. Consumers waiting for new messages still wait together and are not queued behind one another.
+- **Record headers are read in one call.** Reading a message from a log segment now fetches the length and checksum together, removing a system call per message.
+
+### Changed
+
+- **A waiting consumer receives an expired range directly.** If a lease expires or is nacked while another consumer is long-polling, that consumer now receives the redelivered range as soon as it wakes, ahead of any new messages. Each offset is still redelivered exactly once.
+
 ## v1.1.1 — 2026-12-28
 
 A producer fix and a CI gate for releases. Includes everything in v1.1.0.
