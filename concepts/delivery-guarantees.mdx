@@ -79,6 +79,10 @@ DRMQ uses a **lease-based dispatch protocol** to handle in-flight messages safel
   Yes — this is intentional and expected under at-least-once semantics. You will see a duplicate if your consumer crashes between processing a message and calling `commit()`, or if a commit request fails in transit. Design your consumer logic to be idempotent: guard against duplicates by recording the last successfully processed offset in your own storage, or by using upsert semantics so a re-processed message produces the same result as the first processing.
 </Accordion>
 
+<Warning>
+  If the broker rejects an explicit `commit()` or `nack()` (an invalid topic, or an offset your consumer does not hold), the call throws an `IOException` instead of appearing to succeed. Treat it as "not committed": the message will be delivered again. Temporary `NOT_LEADER` responses are retried for you, and auto-commit inside `poll()` is best effort and does not throw.
+</Warning>
+
 ## NACK and Dead-Letter Queues
 
 If a message cannot be processed — for example, it fails schema validation or triggers an unrecoverable exception — call `consumer.nack(topic, offset)` to explicitly reject it. The broker increments the delivery count for that message. Once the delivery count reaches the **`maxDeliveries` threshold** (default: **5**, configurable via `--max-deliveries` at broker startup), the broker routes the message to a [Dead-Letter Queue](/features/dead-letter-queues). Specifically, it:
@@ -113,6 +117,7 @@ Every `send()` call is acknowledged only after the broker writes the message to 
 
 - The WAL uses segment-based storage (default: 100 MB segments, 7-day retention) that survives process crashes.
 - In cluster mode, the Raft leader replicates WAL entries to a quorum of followers before acknowledging the producer, so even a leader failure does not lose committed data.
+- Message records and Raft log records carry a CRC32C checksum, and the broker fsyncs segments and consumer offsets about once per second, recording a durable flush checkpoint. After a crash, entries newer than the checkpoint (up to about one second) are replayed from the Raft log.
 - Log compaction (snapshots) runs automatically when the Raft log exceeds the compact threshold (default: 1,000 entries), keeping disk usage bounded without losing any messages within the retention window.
 
 <Note>

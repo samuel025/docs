@@ -4,7 +4,7 @@ sidebarTitle: "Python SDK"
 description: "Produce and consume DRMQ messages from Python using DRMQProducer and DRMQConsumer, with built-in leader failover and group-mode support."
 ---
 
-The DRMQ Python client lets you send and receive messages using the same TCP/Protobuf protocol as the Java SDK. It lives in the `drmq-python-client/` directory of the DRMQ repository and requires no external broker-specific package — only the standard `protobuf` library. Both `DRMQProducer` and `DRMQConsumer` inherit from a shared `DRMQClient` base that manages connection pooling, bootstrap-server rotation, and transparent leader redirection via typed `ErrorCode`s.
+The DRMQ Python client lets you send and receive messages using the same TCP/Protobuf protocol as the Java, Go, and TypeScript SDKs. It lives in the `drmq-python-client/` directory of the DRMQ repository and requires no external broker-specific package — only the standard `protobuf` library. Both `DRMQProducer` and `DRMQConsumer` inherit from a shared `DRMQClient` base that manages connection pooling, bootstrap-server rotation, and transparent leader redirection via typed `ErrorCode`s.
 
 <Info>
   **Client-Side Batching:** Similar to the Java client, the `send()` method places messages into an internal accumulator queue. A dedicated background thread groups these messages into a single `ProduceBatchRequest`, waiting up to **5ms (`linger.ms`)** or until the batch reaches **16KB** before flushing to the network. This provides massive throughput gains.

@@ -131,6 +131,13 @@ This gives you **at-least-once delivery semantics**: every message is guaranteed
   </Card>
 </CardGroup>
 
+### Lease rules
+
+- **Expired leases are redelivered first.** The broker serves ranges whose lease expired before fresh messages, and the dispatch position only moves forward.
+- **Partial commits are fine.** Committing part of a lease keeps the uncommitted remainder leased to you, and a commit beyond your lease is clamped to it.
+- **You can only NACK what you hold.** A NACK for an offset outside your own lease is ignored.
+- **Failover redelivers.** Lease state is held in memory on the leader. When leadership moves, the new leader rebuilds the group from the replicated committed offset and anything uncommitted is delivered again.
+
 ## Designing Idempotent Consumers
 
 Because the same message can arrive more than once under at-least-once semantics, your processing logic must be safe to run multiple times with the same input. Common patterns include:

@@ -1,0 +1,402 @@
+---
+title: "DRMQ Go Client SDK: Producer and Consumer Guide"
+sidebarTitle: "Go SDK"
+description: "Produce and consume DRMQ messages from Go using DRMQProducer and DRMQConsumer, with async futures, leader failover, consumer groups, and atomic batching."
+---
+
+The DRMQ Go client (`github.com/drmq/drmq-go-client`) provides a high-concurrency, idiomatic Go client library for producing and consuming messages against a DRMQ broker cluster. It communicates over TCP using the same length-prefixed Protocol Buffers wire protocol as the Java, Python, and TypeScript SDKs. Both `Producer` and `Consumer` feature randomized bootstrap-server failover, automatic reconnects, and seamless leader redirection upon receiving `NOT_LEADER` responses.
+
+<Info>
+  **Client-Side Batching & Backpressure:** Calls to `Send()` or `SendString()` immediately place messages into an internal accumulator queue. A dedicated background goroutine aggregates records into a `ProduceBatchRequest`, waiting up to **5ms (`LingerMs`)** or until reaching **16KB (`BatchSizeBytes`)** before flushing over TCP. In-flight request counters and channel limits protect against unbounded memory growth during broker slowdowns.
+</Info>
+
+## Prerequisites
+
+<CardGroup cols={2}>
+  <Card title="Go 1.22+" icon="golang">
+    Any modern Go release (Go 1.22+). Uses standard library packages such as `math/rand/v2` and `log/slog`.
+  </Card>
+  <Card title="google.golang.org/protobuf" icon="box">
+    The standard Protocol Buffers runtime for Go. Generated protocol stubs are bundled directly within the package.
+  </Card>
+</CardGroup>
+
+## Setup
+
+<Steps>
+  <Step title="Add the Go module to your project">
+    ```bash
+    go get github.com/drmq/drmq-go-client
+    ```
+  </Step>
+  <Step title="Import the package in your code">
+    ```go
+    import drmq "github.com/drmq/drmq-go-client"
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Producer
+
+`Producer` is safe for concurrent use by multiple goroutines. It maintains persistent connections, automatically discovers and redirects to partition leaders, and handles background batching transparently.
+
+### Configuration & Creation
+
+Pass a `ProducerConfig` struct to `drmq.NewProducer()`:
+
+```go
+type ProducerConfig struct {
+    BootstrapServers string        // Comma-separated host:port list
+    BatchSizeBytes   int           // Max batch size in bytes (default: 16384)
+    LingerMs         int64         // Max wait time before flushing (default: 5ms)
+    MaxInflight      int           // Max concurrent in-flight batches (default: 5)
+    Logger           *slog.Logger  // Optional slog logger (defaults to slog.Default())
+}
+```
+
+```go
+// Single broker — development
+producer, err := drmq.NewProducer(drmq.ProducerConfig{
+    BootstrapServers: "localhost:9092",
+})
+
+// Cluster with custom batching and logger — production
+producer, err := drmq.NewProducer(drmq.ProducerConfig{
+    BootstrapServers: "broker1:9092,broker2:9093,broker3:9094",
+    BatchSizeBytes:   32768,
+    LingerMs:         10,
+    MaxInflight:      10,
+    Logger:           slog.Default(),
+})
+if err != nil {
+    log.Fatal(err)
+}
+defer producer.Close()
+
+if err := producer.Connect(); err != nil {
+    log.Fatal(err)
+}
+```
+
+### Methods
+
+<ParamField path="Connect()" type="error">
+  Opens the TCP connection to one of the bootstrap brokers. Walks the bootstrap list on failure. Call once before producing.
+</ParamField>
+
+<ParamField path="Send(topic string, payload []byte)" type="*SendFuture">
+  Asynchronously enqueues a raw byte payload to `topic`. Returns a `*SendFuture` to await broker persistence.
+</ParamField>
+
+<ParamField path="SendString(topic string, payload string)" type="*SendFuture">
+  Convenience method to enqueue a UTF-8 string payload to `topic`. Returns a `*SendFuture`.
+</ParamField>
+
+<ParamField path="SendWithKey(topic string, payload []byte, key string)" type="*SendFuture">
+  Asynchronously enqueues a byte payload with an optional partition routing `key`. Returns a `*SendFuture`.
+</ParamField>
+
+<ParamField path="SendAtomic(topicPayloads map[string][]byte)" type="*AtomicSendFuture">
+  Sends a cross-topic atomic batch. Guaranteed to commit or fail across all target topics as a single Raft unit without external 2PC coordinators.
+</ParamField>
+
+<ParamField path="Flush()" type="error">
+  Drains the internal accumulator and immediately flushes all buffered messages to the broker.
+</ParamField>
+
+<ParamField path="Close()" type="error">
+  Flushes pending messages and closes the underlying TCP socket cleanly.
+</ParamField>
+
+### SendResult & Futures
+
+Every asynchronous send returns a `*SendFuture` with blocking resolution methods:
+
+```go
+// Await indefinitely
+result, err := future.Get()
+
+// Await with timeout
+result, err := future.GetWithTimeout(5 * time.Second)
+```
+
+<ResponseField name=".Success" type="bool">
+  `true` when the broker accepted and durably persisted the message.
+</ResponseField>
+
+<ResponseField name=".Offset" type="int64">
+  The broker-assigned log offset for the persisted message. Meaningful only when `.Success` is `true`.
+</ResponseField>
+
+<ResponseField name=".ErrorMessage" type="string">
+  A human-readable error description when `.Success` is `false`.
+</ResponseField>
+
+### Producer Example
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "log"
+    "time"
+
+    drmq "github.com/drmq/drmq-go-client"
+)
+
+type Order struct {
+    UserID string  `json:"userId"`
+    Amount float64 `json:"amount"`
+}
+
+func main() {
+    producer, err := drmq.NewProducer(drmq.ProducerConfig{
+        BootstrapServers: "localhost:9092,localhost:9093",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer producer.Close()
+
+    if err := producer.Connect(); err != nil {
+        log.Fatal(err)
+    }
+
+    // Standard string send
+    future := producer.SendString("notifications", "User registered")
+    result, err := future.GetWithTimeout(5 * time.Second)
+    if err != nil {
+        log.Fatalf("Send failed: %v", err)
+    }
+    fmt.Printf("Notification sent at offset: %d\n", result.Offset)
+
+    // Keyed JSON send
+    data, _ := json.Marshal(Order{UserID: "usr-42", Amount: 89.95})
+    keyedFuture := producer.SendWithKey("orders", data, "usr-42")
+    keyedRes, _ := keyedFuture.Get()
+    fmt.Printf("Order persisted: offset=%d success=%t\n", keyedRes.Offset, keyedRes.Success)
+
+    // Cross-topic atomic batch
+    atomicFuture := producer.SendAtomic(map[string][]byte{
+        "orders":    []byte(`{"orderId": "1001"}`),
+        "inventory": []byte(`{"sku": "SKU-99", "delta": -1}`),
+    })
+    offsets, err := atomicFuture.GetWithTimeout(5 * time.Second)
+    if err != nil {
+        log.Fatalf("Atomic send failed: %v", err)
+    }
+    fmt.Printf("Atomic offsets committed: %v\n", offsets)
+}
+```
+
+---
+
+## Consumer
+
+`Consumer` reads messages from one or more topics. It supports two distinct operating modes:
+- **Group Mode:** Load-balances messages across multiple consumers in the group via Raft leases. Provides automatic offset persistence and Dead-Letter Queue (DLQ) routing on `Nack()`.
+- **Single Mode:** Manual offset control. Ideal for replaying historical records from offset 0 or rewinding to a specific timestamp.
+
+### Configuration & Creation
+
+Pass a `ConsumerConfig` struct to `drmq.NewConsumer()`:
+
+```go
+type ConsumerConfig struct {
+    BootstrapServers string        // Comma-separated host:port list
+    ConsumerGroup    string        // Group name (enables group mode; leave empty for single mode)
+    AutoCommit       bool          // Automatically commit offsets after each poll
+    Logger           *slog.Logger  // Optional slog logger
+}
+```
+
+```go
+// Group mode — coordinated consumption
+consumer, err := drmq.NewConsumer(drmq.ConsumerConfig{
+    BootstrapServers: "localhost:9092,localhost:9093",
+    ConsumerGroup:    "order-processors",
+    AutoCommit:       true,
+})
+
+// Single mode — local offset control / replay
+consumer, err := drmq.NewConsumer(drmq.ConsumerConfig{
+    BootstrapServers: "localhost:9092",
+})
+```
+
+### Methods
+
+<ParamField path="Connect()" type="error">
+  Opens the TCP socket connection to a bootstrap broker.
+</ParamField>
+
+<ParamField path="Subscribe(topic string)" type="error">
+  Subscribes to `topic`. Resumes from the last committed offset in group mode, or from offset 0 in single mode.
+</ParamField>
+
+<ParamField path="SubscribeFrom(topic string, fromOffset int64)" type="error">
+  Subscribes starting from an explicit offset (e.g., `0` to replay from the beginning).
+</ParamField>
+
+<ParamField path="SeekByTime(topic string, timestamp int64)" type="error">
+  Queries the broker for the earliest offset on or after `timestamp` (UNIX epoch milliseconds) and updates the subscription cursor.
+</ParamField>
+
+<ParamField path="Poll()" type="([]ConsumedMessage, error)">
+  Fetches available messages with default parameters (up to 100 messages, 1000ms timeout).
+</ParamField>
+
+<ParamField path="PollWithOptions(maxMessages int, timeoutMs int64)" type="([]ConsumedMessage, error)">
+  Polls for up to `maxMessages` waiting up to `timeoutMs` milliseconds before returning empty if no records arrive.
+</ParamField>
+
+<ParamField path="Commit(topic string, offset int64)" type="error">
+  Commits `offset` to the broker for `topic`. Only supported in group mode.
+</ParamField>
+
+<ParamField path="Nack(topic string, offset int64)" type="(routedToDLQ bool, err error)">
+  Explicitly rejects a message. Increments broker delivery count. Returns `routedToDLQ = true` if the broker exceeded max retries and moved it to the DLQ topic. Only supported in group mode.
+</ParamField>
+
+<ParamField path="CurrentOffset(topic string)" type="int64">
+  Returns the current in-memory offset tracked by the client for `topic`.
+</ParamField>
+
+<ParamField path="Close()" type="error">
+  Closes the TCP connection.
+</ParamField>
+
+### ConsumedMessage Fields
+
+<ResponseField name=".Offset" type="int64">
+  The broker-assigned log position.
+</ResponseField>
+
+<ResponseField name=".Topic" type="string">
+  The topic the message was read from.
+</ResponseField>
+
+<ResponseField name=".Payload" type="[]byte">
+  Raw message bytes.
+</ResponseField>
+
+<ResponseField name=".Key" type="string">
+  Optional routing key set by the producer.
+</ResponseField>
+
+<ResponseField name=".Timestamp" type="int64">
+  Producer-set timestamp in milliseconds since epoch.
+</ResponseField>
+
+<ResponseField name=".StoredAt" type="int64">
+  Broker-assigned timestamp when appended to WAL.
+</ResponseField>
+
+<ResponseField name=".PayloadAsString()" type="string">
+  Helper returning `string(msg.Payload)`.
+</ResponseField>
+
+### Example 1: Group Mode (Auto-Commit)
+
+```go
+consumer, err := drmq.NewConsumer(drmq.ConsumerConfig{
+    BootstrapServers: "localhost:9092,localhost:9093",
+    ConsumerGroup:    "order-workers",
+    AutoCommit:       true,
+})
+if err != nil {
+    log.Fatal(err)
+}
+defer consumer.Close()
+
+consumer.Connect()
+consumer.Subscribe("orders")
+
+for {
+    messages, err := consumer.PollWithOptions(50, 2000)
+    if err != nil {
+        log.Printf("Poll error: %v", err)
+        continue
+    }
+
+    for _, msg := range messages {
+        fmt.Printf("Received: offset=%d payload=%s\n", msg.Offset, msg.PayloadAsString())
+    }
+}
+```
+
+### Example 2: Manual Commit & Dead-Letter Queue (DLQ)
+
+```go
+consumer, err := drmq.NewConsumer(drmq.ConsumerConfig{
+    BootstrapServers: "localhost:9092",
+    ConsumerGroup:    "payment-processors",
+    AutoCommit:       false,
+})
+consumer.Connect()
+consumer.Subscribe("payments")
+
+for {
+    messages, err := consumer.Poll()
+    if err != nil {
+        continue
+    }
+
+    for _, msg := range messages {
+        err := processPayment(msg.Payload)
+        if err != nil {
+            // Reject message on failure
+            routedToDLQ, nackErr := consumer.Nack("payments", msg.Offset)
+            if nackErr != nil {
+                log.Printf("NACK error: %v", nackErr)
+            } else if routedToDLQ {
+                log.Printf("Poison pill routed to DLQ topic: offset %d", msg.Offset)
+            }
+        } else {
+            // Commit next expected offset
+            consumer.Commit("payments", msg.Offset+1)
+        }
+    }
+}
+```
+
+### Example 3: Single Mode (Log Replay)
+
+```go
+// Single mode (no consumer group)
+consumer, err := drmq.NewConsumer(drmq.ConsumerConfig{
+    BootstrapServers: "localhost:9092",
+})
+consumer.Connect()
+
+// Replay entire log from offset 0
+consumer.SubscribeFrom("audit-log", 0)
+
+for {
+    messages, err := consumer.PollWithOptions(100, 1000)
+    if err != nil {
+        continue
+    }
+    for _, msg := range messages {
+        fmt.Printf("[REPLAY] offset=%d payload=%s\n", msg.Offset, msg.PayloadAsString())
+    }
+}
+```
+
+### Example 4: Time-Based Seek
+
+```go
+// Seek to messages published in the last hour
+oneHourAgo := time.Now().Add(-1 * time.Hour).UnixMilli()
+
+if err := consumer.SeekByTime("events", oneHourAgo); err != nil {
+    log.Fatalf("SeekByTime failed: %v", err)
+}
+
+messages, err := consumer.Poll()
+fmt.Printf("Fetched %d messages from the last hour\n", len(messages))
+```

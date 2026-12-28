@@ -1,0 +1,69 @@
+---
+title: "Changelog"
+description: "What changed in each DRMQ release: breaking changes, fixes, storage and Raft improvements, and known limitations."
+---
+
+## v1.1.1 — 2026-12-28
+
+A producer fix and a CI gate for releases. Includes everything in v1.1.0.
+
+### Fixed
+
+- **Producer no longer drops messages when its queue is full.** When the sender thread handed unsent messages back to a full accumulator, they were silently discarded and their `CompletableFuture` never completed, so a caller waiting on `get()` hung forever. They are now kept in a sender-local carry-over queue, in order.
+
+### Build and release
+
+- Tests run on every push and pull request: unit tests for every module, then integration tests.
+- Image publishing waits for the unit tests. A version tag only builds the broker and dashboard images if they pass.
+
+## v1.1.0 — 2026-12-28
+
+A reliability release: Raft hardening, checksummed storage, consumer-group fixes, and a durable flush checkpoint that fixes data loss on restart.
+
+<Warning>
+  Upgrade every node in the cluster together. This release adds a leader no-op log entry type and a checksummed record format that older brokers cannot read. Downgrading after new-format records have been written is not supported.
+</Warning>
+
+### Breaking changes
+
+- **`commit()` and `nack()` throw when the broker rejects the request.** Previously a rejected explicit commit or nack looked like success. They now throw an `IOException`. `NOT_LEADER` is still retried, and auto-commit inside `poll()` stays best effort.
+- **Topic names are validated.** Names must match `[A-Za-z0-9._-]+` and be at most 200 characters. `.`, `..`, `raft`, `__consumer_offsets`, and names ending in `.old`, `.snapshot-tmp` or `.snapshot-activate` are reserved. Consume, nack, commit and fetch-offset requests are rejected for invalid names.
+
+### Fixed: data safety
+
+- **Messages lost on restart after log compaction.** A message followed by enough offset commits and a compaction could be lost on restart, leaving the node stuck. The broker now writes a durable flush checkpoint (`.flush-checkpoint`) and only compacts the Raft log up to it.
+- **Offsets file is fsynced** before the atomic rename.
+- **Invalid committed entries no longer stop the node.** They are rejected the same way on every node and skipped.
+- **Atomic batches are validated up front.** `.atomic-pending-<index>` is written before the first segment and `.atomic-done-<index>` after the last, so recovery can tell a partial batch from a finished one.
+
+### Fixed: Raft
+
+- New leaders append a no-op entry so earlier-term entries commit safely.
+- Raft log records carry a CRC32C. Older records are still readable.
+- `votedFor` and term stay monotonic during step-down, late pre-vote grants are ignored, and the term at the compaction boundary is remembered.
+- Heartbeat replies are processed, follower `commitIndex` never moves backwards, persistent-state writes are serialized, and the log appender no longer blocks while holding the node lock.
+- Snapshots install on the apply thread, and chunk paths that escape the staging directory are rejected.
+- Log truncation is safe against concurrent readers and compaction.
+
+### Fixed: consumer groups
+
+- Lease acquire race: two consumers can no longer be handed overlapping ranges.
+- Partial commits keep the uncommitted remainder of the lease, and a commit offset beyond the lease is clamped.
+- Expired leases are redelivered from a queue, and the dispatch offset only moves forward, which removes duplicate deliveries.
+- A NACK is honored only for offsets in the caller's own lease.
+- When a node becomes leader in a new term, group state is rebuilt from the replicated committed offset.
+- The lease reaper survives unexpected errors, a poison message that cannot be read for DLQ routing is skipped, and group names are sanitized in DLQ topic names.
+
+### Storage
+
+- Message records in `.log` segments carry a CRC32C. Legacy records are still readable.
+- The in-memory sparse index adds an entry about every 64 KiB of log instead of every 1000 offsets.
+- Internal record limits rose to 32 MiB, above the 10 MiB client payload limit.
+- `waitForMessages` no longer misses a wake-up between its first read and the wait, and retention cleanup restores a segment if archiving it fails.
+
+## Known limitations
+
+- Consumer-group lease and redelivery state lives in memory. After a leader change, uncommitted messages are redelivered, so consumers must be idempotent.
+- After a crash, up to about one second of the most recent entries is replayed from the Raft log. Applying them again is safe.
+- Single `MESSAGE` entries are not forced to disk individually, even with `--log-segment-fsync=true`. The flush checkpoint covers them.
+- A cross-topic batch written by a release before v1.1.0 that was interrupted by a crash cannot be detected as partial.

@@ -7,7 +7,7 @@ description: "Use DRMQ's interactive producer and consumer CLIs to send messages
 DRMQ ships with two interactive command-line applications — a producer CLI and a consumer CLI — that let you interact with a running broker without writing any application code. Both tools are bundled inside the `drmq-client` module and accept a comma-separated list of bootstrap servers so they automatically failover to a healthy node in your cluster. Use them to test new topics, inspect offsets, verify load balancing, or reproduce issues during local development.
 
 <Note>
-  The CLI tools are intended for **local development and debugging only**. They are not designed to be used as production clients. For production workloads, use the Java, Python, or TypeScript SDKs directly.
+  The CLI tools are intended for **local development and debugging only**. They are not designed to be used as production clients. For production workloads, use the Java, Go, Python, or TypeScript SDKs directly.
 </Note>
 
 ## Prerequisites

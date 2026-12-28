@@ -55,6 +55,7 @@
             "group": "Client SDKs",
             "pages": [
               "sdks/java",
+              "sdks/go",
               "sdks/python",
               "sdks/typescript"
             ]
@@ -67,6 +68,12 @@
               "features/dead-letter-queues",
               "features/monitoring",
               "features/cli"
+            ]
+          },
+          {
+            "group": "Releases",
+            "pages": [
+              "changelog"
             ]
           }
         ]

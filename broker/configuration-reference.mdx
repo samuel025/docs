@@ -4,9 +4,13 @@ sidebarTitle: "Configuration"
 description: "Complete reference for every CLI flag accepted by the DRMQ broker at startup, including defaults, types, and valid value ranges for all settings."
 ---
 
-Every DRMQ broker option is configured through command-line arguments passed at startup — there is no separate configuration file. You provide flags as the value of `-Dexec.args` when using the Maven wrapper, or directly after the jar name when running a packaged artifact. Flags you omit fall back to the defaults documented below. The broker validates all values at startup and exits with a descriptive error message if an argument is invalid.
+Every DRMQ broker option is configured through command-line arguments passed at startup, or through a properties configuration file. You provide flags as the value of `-Dexec.args` when using the Maven wrapper, or directly after the jar name when running a packaged artifact. 
 
-## Passing flags
+If both a `--config` file and CLI flags are provided, the CLI flags take precedence and override the file's values. The broker validates all values at startup and exits with a descriptive error message if an argument is invalid.
+
+## Using a configuration file
+
+For production deployments, it is highly recommended to use a configuration file instead of a long list of CLI arguments.
 
 ```bash
 # Using Maven wrapper with a config file (recommended for production)
@@ -16,14 +20,28 @@ Every DRMQ broker option is configured through command-line arguments passed at 
 ./mvnw -pl drmq-broker exec:java \
   -Dexec.args="--node-id 1 --port 9092 --data-dir ./data-1 --peers 2:localhost:9093,3:localhost:9094"
 
-# Using a packaged jar (production)
-java -jar drmq-broker.jar \
-  --node-id 1 --port 9092 --data-dir ./data-1 --peers 2:localhost:9093,3:localhost:9094
+# Override properties from the CLI
+./mvnw -pl drmq-broker exec:java -Dexec.args="--config cluster.properties --port 9095"
+```
+
+A sample `broker.properties` file:
+```properties
+node.id=broker1
+port=9092
+data.dir=./data-1
+peers=broker2:localhost:9093,broker3:localhost:9094
+log.segment.bytes=104857600
+log.retention.ms=604800000
+raft.compact.threshold=5000
 ```
 
 ---
 
 ## Node identity
+
+<ParamField path="--config" type="string" default="(none)">
+  Path to a `.properties` configuration file to load defaults from. Any other CLI flags provided will override the values found in this file.
+</ParamField>
 
 <ParamField path="--node-id" type="string" default="standalone">
   A unique identifier for this broker node within the cluster. Use the alias `--id` if you prefer a shorter flag. In single-node mode the default value `standalone` is sufficient. In cluster mode every node must have a distinct `--node-id` that matches exactly what the other nodes list in their `--peers` arguments.
@@ -75,6 +93,24 @@ java -jar drmq-broker.jar \
 
 <ParamField path="--s3-archive-endpoint" type="string">
   Optional custom endpoint URL for the S3 API. Use this to target a local MinIO deployment (e.g., `http://localhost:9000`).
+</ParamField>
+
+---
+
+## InfinityLog (Transparent Tiered Storage)
+
+InfinityLog allows the broker to natively archive deleted `.log` segments to any S3-compatible cloud storage (AWS S3, Cloudflare R2, MinIO) and seamlessly fetch them back to local disk on demand when a consumer attempts a Time-Based replay of an old offset.
+
+<ParamField path="--s3-archive-bucket" type="string">
+  The name of the S3-compatible bucket to upload segments to before they are deleted locally. If omitted, InfinityLog tiered storage is disabled and segments are permanently deleted.
+</ParamField>
+
+<ParamField path="--s3-archive-region" type="string" default="us-east-1">
+  The AWS region for your bucket. If using a global provider like Cloudflare R2, set this to `auto`.
+</ParamField>
+
+<ParamField path="--s3-archive-endpoint" type="string">
+  An optional endpoint override to connect to non-AWS S3 providers. For example: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` (Cloudflare R2) or `http://localhost:9000` (MinIO).
 </ParamField>
 
 ---
@@ -181,6 +217,7 @@ This example uses:
 
 | Flag | Type | Default | Notes |
 |---|---|---|---|
+| `--config` | string | _(none)_ | Load defaults from a properties file |
 | `--node-id` / `--id` | string | `standalone` | Must be unique per cluster node |
 | `--port` | int | `9092` | Client TCP port |
 | `--data-dir` | string | `./data` | Must be unique per node |
