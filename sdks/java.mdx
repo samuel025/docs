@@ -199,6 +199,10 @@ DRMQConsumer(String host, int port)
   When `true`, the client commits the offset of the last message in each `poll()` batch automatically. Default is `false`.
 </ParamField>
 
+<ParamField path="setFetchFromFollowers(boolean enabled)" type="void">
+  Group mode only. Take the lease from the leader but fetch the message bytes from another node in the bootstrap list, falling back to the leader if it cannot serve them. Default is `false`.
+</ParamField>
+
 <ParamField path="setGroupMode(boolean groupMode)" type="void">
   Override the mode determined at construction. Set to `false` to switch to single-consumer mode and gain full manual offset control.
 </ParamField>

@@ -45,11 +45,11 @@ Raft requires a **majority quorum** to make progress. A cluster of `2f + 1` node
 In DRMQ's cluster model:
 
 - **All writes go to the leader.** If a producer or consumer sends a request to a follower, the follower responds with `NOT_LEADER:<leaderAddress>`. The client library uses this response to redirect automatically to the correct node.
-- **Group-mode consumers must use the leader.** When a `DRMQConsumer` is constructed with a consumer group (the recommended, default mode), the broker checks `isLeader()` before serving the request and returns `NOT_LEADER` if on a follower — group-mode consumers are always redirected to the leader.
+- **Group-mode consumers coordinate through the leader.** The leader decides which offsets each consumer owns, so a group request sent to a follower gets `NOT_LEADER` and the client redirects. With `setFetchFromFollowers(true)` the consumer takes its lease from the leader but reads the message bytes from another node.
 - **Single-mode consumers can read from followers.** Consumers that use `setGroupMode(false)` to drive their own offsets skip the leader check and read directly from the local `MessageStore`. This is the supported path for distributing read load across follower nodes.
 
 <Note>
-  Follower-based reads are only available in **single-consumer mode** (`setGroupMode(false)`). If you need horizontal read scaling with consumer groups, run multiple group consumers against the leader — the broker's `ConsumerGroupCoordinator` handles load distribution without requiring follower reads.
+  Group consumers can move the byte-serving off the leader with `setFetchFromFollowers(true)` (off by default). The leader answers a poll with only the leased offset range and the client fetches it from another node in its bootstrap list, falling back to the leader if that node is unreachable, behind, or missing the data. Ordering, redelivery and the no-duplicate rules are unchanged. It helps when the leader is the bottleneck and followers have spare capacity; each poll costs an extra request, so leave it off otherwise.
 </Note>
 
 ## Client Failover and Leader Redirect
