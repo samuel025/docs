@@ -3,7 +3,7 @@ title: "Changelog"
 description: "What changed in each DRMQ release: breaking changes, fixes, storage and Raft improvements, and known limitations."
 ---
 
-## v1.2.3 — 2026-12-29
+<Update label="v1.2.3" description="2026-12-29" tags={["Fixed", "Changed"]}>
 
 Consumer-group commit fix. If you use consumer groups with manual commits across a leader change, upgrade.
 
@@ -15,7 +15,9 @@ Consumer-group commit fix. If you use consumer groups with manual commits across
 
 - **Commits that name a consumer are checked against its leases.** commit() throws when the broker no longer holds the lease (message starts with LEASE_LOST); treat it as not committed. To set a group's offset without acknowledging messages, use the new DRMQConsumer.setCommittedOffset(topic, offset) in Java. seekByTime uses it in the Java, Go, Python and TypeScript clients. A commit() with no earlier poll is now rejected as an acknowledgement. Python and TypeScript commit() take acknowledge=False for the same purpose.
 
-## v1.2.2 — 2026-12-28
+</Update>
+
+<Update label="v1.2.2" description="2026-12-28" tags={["Fixed"]}>
 
 Snapshot recovery fixes. If a follower can fall far behind the leader, upgrade.
 
@@ -25,7 +27,9 @@ Snapshot recovery fixes. If a follower can fall far behind the leader, upgrade.
 - **A snapshot could never finish while the leader kept trimming its log.** The leader could trim its log past a snapshot that was still being sent, so the follower needed another snapshot as soon as it finished, repeating indefinitely under steady writes. The leader now keeps the log from the snapshot index onward until the transfer ends.
 - **Snapshot messages carried the wrong term.** They carried the term of the last applied entry instead of the leader's current term, so right after an election a follower that already knew the new term rejected them until the first entry of the new term was applied. They now carry the current term.
 
-## v1.2.1 — 2026-12-28
+</Update>
+
+<Update label="v1.2.1" description="2026-12-28" tags={["Fixed", "Changed"]}>
 
 Tiered storage (InfinityLog) fixes. If you archive segments to S3, upgrade.
 
@@ -41,7 +45,9 @@ Tiered storage (InfinityLog) fixes. If you archive segments to S3, upgrade.
 - **Archive reads are bounded.** The archive listing is read once per topic instead of on every miss. Segments fetched back from the archive are capped on local disk (`--s3-max-restored-segments`, default 16). S3 requests time out after `--s3-timeout-ms` (default 120000).
 - **Follower fetch and tiered storage.** With InfinityLog enabled the leader returns the messages itself instead of a bare lease, so `setFetchFromFollowers` has no effect there. Nothing breaks.
 
-## v1.2.0 — 2026-12-28
+</Update>
+
+<Update label="v1.2.0" description="2026-12-28" tags={["Added", "Performance", "Changed"]}>
 
 Consumer groups scale better when several consumers poll at once, and can optionally read message bytes from followers.
 
@@ -58,7 +64,9 @@ Consumer groups scale better when several consumers poll at once, and can option
 
 - **A waiting consumer receives an expired range directly.** If a lease expires or is nacked while another consumer is long-polling, that consumer now receives the redelivered range as soon as it wakes, ahead of any new messages. Each offset is still redelivered exactly once.
 
-## v1.1.1 — 2026-12-28
+</Update>
+
+<Update label="v1.1.1" description="2026-12-28" tags={["Fixed", "Build and release"]}>
 
 A producer fix and a CI gate for releases. Includes everything in v1.1.0.
 
@@ -71,7 +79,9 @@ A producer fix and a CI gate for releases. Includes everything in v1.1.0.
 - Tests run on every push and pull request: unit tests for every module, then integration tests.
 - Image publishing waits for the unit tests. A version tag only builds the broker and dashboard images if they pass.
 
-## v1.1.0 — 2026-12-28
+</Update>
+
+<Update label="v1.1.0" description="2026-12-28" tags={["Breaking changes", "Fixed", "Storage"]}>
 
 A reliability release: Raft hardening, checksummed storage, consumer-group fixes, and a durable flush checkpoint that fixes data loss on restart.
 
@@ -115,6 +125,8 @@ A reliability release: Raft hardening, checksummed storage, consumer-group fixes
 - The in-memory sparse index adds an entry about every 64 KiB of log instead of every 1000 offsets.
 - Internal record limits rose to 32 MiB, above the 10 MiB client payload limit.
 - `waitForMessages` no longer misses a wake-up between its first read and the wait, and retention cleanup restores a segment if archiving it fails.
+
+</Update>
 
 ## Known limitations
 
