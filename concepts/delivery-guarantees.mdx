@@ -35,6 +35,10 @@ for (DRMQConsumer.ConsumedMessage msg : messages) {
 
 The argument is the offset of the **next** message you want to receive — `msg.offset() + 1` is the standard idiom.
 
+<Warning>
+  A commit whose lease has expired, or that the current leader never granted (for example right after a leader change), fails with a message starting `LEASE_LOST`. Treat it as not committed: the messages will be delivered again. To set a group's offset without acknowledging messages, use `setCommittedOffset(topic, offset)`.
+</Warning>
+
 ## Auto-Commit vs. Manual Commit Trade-offs
 
 <CardGroup cols={2}>
