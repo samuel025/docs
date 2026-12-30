@@ -18,6 +18,10 @@ If the broker crashes in between these two writes, the system enters an inconsis
 3. **Application Phase:** Once a quorum is reached, the leader applies the entry, appending the messages into their respective topic segments.
 4. **Cleanup:** The intent file is safely deleted. If a crash occurs during step 3, the broker will detect the lingering intent file on reboot and replay it idempotently.
 
+## Retries do not duplicate an atomic write
+
+Each atomic request carries a producer id and a sequence number, so if the client resends it after a crash, a failover or a lost acknowledgement, the cluster recognises it and answers with the offsets of the first copy. The messages appear once in every topic, never twice in some of them. A producer process that restarts gets a new producer id, so a request it was still retrying when it died can be stored again.
+
 ## Code Examples
 
 The `sendAtomic()` API is available across all official DRMQ client SDKs. It accepts a map (or dictionary) of topic names to payloads.

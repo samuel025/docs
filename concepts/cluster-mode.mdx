@@ -89,7 +89,7 @@ The failover sequence works like this:
     If the connected node is a follower and cannot serve the request, it responds with `NOT_LEADER:<leaderHost>:<leaderPort>`. The client immediately reconnects to the indicated leader address without surfacing the error to your application code.
   </Step>
   <Step title="Client rotates on connection failure">
-    If the TCP connection drops entirely (leader crash, network partition), the client rotates to the next server in the bootstrap list and retries up to `MAX_RETRIES × bootstrap-server-count` times, pausing briefly between attempts to allow a new leader election to complete.
+    If the TCP connection drops entirely (leader crash, network partition), the client rotates to the next server in the bootstrap list and retries up to `MAX_RETRIES × bootstrap-server-count` times, pausing briefly between attempts to allow a new leader election to complete. A resent message keeps its producer id and sequence number, so the cluster stores it once even if the first attempt had succeeded.
   </Step>
 </Steps>
 

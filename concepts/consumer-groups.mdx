@@ -150,6 +150,10 @@ Because the same message can arrive more than once under at-least-once semantics
   Rather than inserting a new row, use an `INSERT ... ON CONFLICT DO NOTHING` or equivalent upsert. If the row already exists from a previous delivery, the duplicate write becomes a no-op.
 </Accordion>
 
+<Accordion title="Pipelines that write to another topic">
+  If your consumer reads one topic and writes results to another, a redelivered input would normally produce a second output. In the Java client, send the output with `sendDerived(topic, payload, key, sourceId, sourceOffset)` using the input's offset, and the cluster stores it once. This covers what is written into DRMQ only; see [Delivery guarantees](/concepts/delivery-guarantees).
+</Accordion>
+
 <Accordion title="Use the offset as a natural idempotency key">
   Every message has a unique, stable `offset()` value within its topic. Record the highest offset you have successfully persisted per group; if an incoming message's offset is ≤ the recorded value, skip it.
 </Accordion>

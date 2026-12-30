@@ -47,7 +47,7 @@ mvn clean install
 
 ## DRMQProducer
 
-`DRMQProducer` sends messages to a DRMQ topic over a persistent TCP connection. It is thread-safe — multiple threads can call `send()` concurrently. When it receives a `NOT_LEADER` redirect from a follower node, it transparently reconnects to the reported leader and retries the send.
+`DRMQProducer` sends messages to a DRMQ topic over a persistent TCP connection. It is thread-safe — multiple threads can call `send()` concurrently. When it receives a `NOT_LEADER` redirect from a follower node, it transparently reconnects to the reported leader and retries the send. Retries are de-duplicated: the client numbers each message, so a message that was stored before a failure is not stored again.
 
 ### Constructors
 

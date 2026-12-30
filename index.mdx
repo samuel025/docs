@@ -25,7 +25,7 @@ DRMQ is a distributed message broker built for guaranteed delivery, strict order
 
 DRMQ is designed for use cases where message reliability and ordering matter:
 
-- **Event-driven microservices** — decouple producers and consumers with at-least-once delivery guarantees
+- **Event-driven microservices** — decouple producers and consumers with at-least-once delivery to consumers and de-duplicated producer retries
 - **Work queues** — distribute jobs across multiple workers using consumer groups, no partitions required
 - **Audit logs** — persist ordered message streams with configurable retention
 - **Replay pipelines** — rewind and replay messages from any offset with single-consumer mode

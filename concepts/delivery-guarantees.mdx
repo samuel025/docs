@@ -157,7 +157,7 @@ Every `send()` call is acknowledged only after the broker writes the message to 
 - Log compaction (snapshots) runs automatically when the Raft log exceeds the compact threshold (default: 1,000 entries), keeping disk usage bounded without losing any messages within the retention window.
 
 <Note>
-  The WAL persistence guarantee applies to **acknowledged** messages only. If a producer's `send()` call returns `isSuccess() == false`, the message was not durably written and you must retry.
+  The WAL persistence guarantee applies to **acknowledged** messages only. If a `send()` future fails, the client has already retried for the delivery timeout (30 seconds by default), so you cannot tell whether the message was written. Do not assume it was lost: a retry from a new producer instance can store it a second time.
 </Note>
 
 ## Ordering Guarantee

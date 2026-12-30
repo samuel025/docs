@@ -123,7 +123,7 @@ When the leader node becomes unavailable, the remaining followers detect the mis
 
 1. The new leader begins accepting writes immediately.
 2. Clients that were connected to the old leader receive a connection error and automatically reconnect to a different bootstrap address.
-3. The client transparently retries the failed request against the new leader.
+3. The client transparently retries the failed request against the new leader. The retry carries the same producer id and sequence number, so a message the old leader had already stored is not stored a second time.
 4. Any message that received a successful `SendResult` from the old leader before it failed was already replicated to a quorum and is guaranteed to be present in the new leader's log.
 
 No manual intervention is required. Client code does not need to handle the failover explicitly.
