@@ -323,3 +323,19 @@ const consumer = new DRMQConsumer("localhost:9092");
 <Warning>
   `nack()` throws an `Error` when called without a `groupId`. Dead-letter routing is a broker-coordinated feature and is only available in group mode.
 </Warning>
+
+## TLS and authentication
+
+Both off by default. The security options (`tls`, `authToken`) are the second constructor argument of `DRMQProducer` and the fourth of `DRMQConsumer`.
+
+```typescript
+import * as fs from 'fs';
+import { DRMQProducer, DRMQConsumer } from 'drmq-ts-client';
+
+const security = { tls: { ca: fs.readFileSync('cert.pem') }, authToken: 'a-long-random-string' };
+const producer = new DRMQProducer('broker1:9092,broker2:9092', security);
+const consumer = new DRMQConsumer('broker1:9092,broker2:9092', 'orders-group', 'consumer-1', security);
+// A refused token rejects with DRMQAuthenticationError and is not retried.
+```
+
+See [Security](/broker/security) for the broker side.

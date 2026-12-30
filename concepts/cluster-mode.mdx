@@ -155,3 +155,7 @@ DRMQ exposes Prometheus metrics on port `9096` (configurable via `--metrics-port
 | `drmq_broker_log_segment_size_bytes` | Gauge | Active WAL segment size in bytes, tagged per `topic` |
 
 For the full metrics reference including request latency timers and connection counters, see the [Monitoring guide](/features/monitoring).
+
+## Securing a cluster
+
+TLS and a shared token also cover the traffic between brokers, so every broker must be started with the same token and a certificate valid for the host names in `--peers`. Turn them on for all brokers together: a broker that requires a token refuses peers that do not send one. See [Security](/broker/security).

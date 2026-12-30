@@ -393,3 +393,19 @@ try (DRMQConsumer consumer = new DRMQConsumer("localhost:9092", "order-processor
 <Warning>
   `nack()` throws `IllegalStateException` if called in single-consumer mode. Dead-letter routing is a group-coordination feature and requires group mode to be active.
 </Warning>
+
+## TLS and authentication
+
+Both off by default. When the broker has TLS or a token set, give the client a ConnectionSecurity. A wrong token fails at once with AuthenticationFailedException and is not retried.
+
+```java
+ConnectionSecurity security =
+    ConnectionSecurity.tlsTrusting(Path.of("cert.pem"), "a-long-random-string");
+// also: ConnectionSecurity.of(sslContext, token), tlsWithDefaultTrust(token), NONE
+
+DRMQProducer producer = new DRMQProducer("broker1:9092,broker2:9092");
+producer.setSecurity(security);   // call before connect()
+producer.connect();
+```
+
+See [Security](/broker/security) for the broker side.

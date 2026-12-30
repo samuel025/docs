@@ -17,7 +17,7 @@ The DRMQ Python client lets you send and receive messages using the same TCP/Pro
     Any recent Python 3 release works. The client uses type hints and f-strings that require Python 3.6+.
   </Card>
   <Card title="protobuf" icon="box">
-    Install the Google Protobuf runtime with `pip install protobuf`. The generated `messages_pb2` module is included in the client directory.
+    Install the Google Protobuf runtime with `pip install 'protobuf>=6.32.1'`. The generated `messages_pb2` module is included in the client directory.
   </Card>
 </CardGroup>
 
@@ -26,7 +26,7 @@ The DRMQ Python client lets you send and receive messages using the same TCP/Pro
 <Steps>
   <Step title="Install the protobuf package">
     ```bash
-    pip install protobuf
+    pip install 'protobuf>=6.32.1'
     ```
   </Step>
   <Step title="Navigate to the client directory">
@@ -275,3 +275,20 @@ consumer = DRMQConsumer("localhost:9092")
 <Warning>
   `nack()` raises `RuntimeError` when called in single-consumer mode. Dead-letter routing is a broker-coordinated group feature and is only available when a `group_id` is set.
 </Warning>
+
+## TLS and authentication
+
+Both off by default. Pass `ssl_context` and `auth_token` to either class. The regenerated protocol module needs `protobuf>=6.32.1`.
+
+```python
+import ssl
+from drmq_client import DRMQProducer, DRMQConsumer
+
+context = ssl.create_default_context(cafile="cert.pem")
+producer = DRMQProducer("broker1:9092,broker2:9092", ssl_context=context, auth_token="a-long-random-string")
+consumer = DRMQConsumer("broker1:9092,broker2:9092", group_id="orders-group",
+                        ssl_context=context, auth_token="a-long-random-string")
+# A refused token raises DRMQAuthenticationError and is not retried.
+```
+
+See [Security](/broker/security) for the broker side.

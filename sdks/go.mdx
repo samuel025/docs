@@ -400,3 +400,23 @@ if err := consumer.SeekByTime("events", oneHourAgo); err != nil {
 messages, err := consumer.Poll()
 fmt.Printf("Fetched %d messages from the last hour\n", len(messages))
 ```
+
+## TLS and authentication
+
+Both off by default. ProducerConfig and ConsumerConfig take a TLSConfig and an AuthToken.
+
+```go
+pool := x509.NewCertPool()
+pem, _ := os.ReadFile("cert.pem")
+pool.AppendCertsFromPEM(pem)
+
+producer, err := drmq.NewProducer(drmq.ProducerConfig{
+    BootstrapServers: "broker1:9092,broker2:9092",
+    TLSConfig:        &tls.Config{RootCAs: pool},
+    AuthToken:        "a-long-random-string",
+})
+// ConsumerConfig has the same two fields. A refused token returns an error for which
+// errors.Is(err, drmq.ErrAuthenticationFailed) is true, and the client does not retry it.
+```
+
+See [Security](/broker/security) for the broker side.

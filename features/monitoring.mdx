@@ -169,3 +169,7 @@ The table below suggests Prometheus alerting rules based on the available metric
 <Tip>
   Connect Prometheus to **Grafana** to build dashboards from these metrics. Import the `drmq_broker_raft_is_leader` and `drmq_broker_raft_replication_lag` gauges onto a cluster-health panel so you can spot leadership changes and follower lag at a glance. Use `rate(drmq_broker_request_records{type="produce"}[1m])` for a live messages-per-second throughput graph.
 </Tip>
+
+<Note>
+  If the brokers run with `--auth-token`, the dashboard's Topics and Consumers pages ask for it: they show a field to enter the token, which is saved in your browser. The live metrics view does not need it. See [Security](/broker/security).
+</Note>
