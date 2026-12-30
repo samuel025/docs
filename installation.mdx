@@ -154,6 +154,10 @@ For production deployments that require fault tolerance, start three nodes and p
 
 For a detailed walk-through of cluster topology, Raft leader election, and follower-based reads, see the [Cluster Mode](/concepts/cluster-mode) guide.
 
+## Run with Docker instead
+
+If you would rather not install Java and Maven, run the broker in a container. See [Run DRMQ with Docker](/broker/docker).
+
 ## Using the Maven Wrapper
 
 The Maven wrapper (`mvnw`) is a shell script committed to the repository that downloads and runs a pinned Maven version without requiring a system-wide installation. It is the recommended way to build DRMQ in CI environments and on machines where you don't want to manage Maven versions manually.

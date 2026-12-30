@@ -1,0 +1,181 @@
+---
+title: "Run DRMQ with Docker and Docker Compose"
+sidebarTitle: "Docker"
+description: "Run a DRMQ broker, the telemetry dashboard, or a 3-node Raft cluster in containers: images, ports, environment variables, volumes, clients, and multi-host setup."
+---
+
+You can run DRMQ without installing Java or Maven. The repository ships a `Dockerfile`, a compose file for one broker with the dashboard, and a compose file for a 3-node Raft cluster.
+
+## Images
+
+| Image | What it is |
+| :--- | :--- |
+| `0xuell/drmq:latest` | The broker, on a Java 21 JRE |
+| `0xuell/drmq-dashboard:latest` | The telemetry dashboard, served by Nginx |
+
+You can also build the broker image yourself from the repository root:
+
+```bash
+docker build -t drmq .
+```
+
+## Ports
+
+Each broker listens on four ports. Three of them come from the base `PORT`.
+
+| Port | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `9092` | Client connections and traffic between brokers |
+| `PORT + 200` | `9292` | WebSocket feed for the dashboard |
+| `PORT + 300` | `9392` | Admin HTTP API |
+| `METRICS_PORT` | `9096` | Prometheus `/metrics` |
+
+## Run one broker
+
+```bash
+docker run -d \
+  --name drmq \
+  -p 9092:9092 \
+  -p 9096:9096 \
+  -p 9292:9292 \
+  -p 9392:9392 \
+  -v drmq-data:/data \
+  -e NODE_ID=standalone \
+  -e PORT=9092 \
+  0xuell/drmq:latest
+```
+
+The named volume `drmq-data` holds the broker's data under `/data`. Remove the volume and the data is gone. Keep it and the broker picks up where it stopped when you start the container again.
+
+## One broker and the dashboard
+
+From the repository root:
+
+```bash
+docker compose up -d
+```
+
+This starts the broker and the dashboard, which waits for the broker's health check. Open **http://localhost:8088**. The dashboard connects to the broker's WebSocket port on its own.
+
+## A 3-node cluster
+
+```bash
+docker compose -f docker-compose.cluster.yml up -d
+```
+
+This starts three brokers on one Docker network. Inside the network they use the same ports and reach each other by container name (`drmq-1`, `drmq-2`, `drmq-3`). Docker maps each one to a different port on your machine:
+
+| Node | Client port | Metrics port | Dashboard WebSocket port |
+| :--- | :--- | :--- | :--- |
+| `drmq-1` | `9092` | `9096` | `9292` |
+| `drmq-2` | `9093` | `9097` | `9293` |
+| `drmq-3` | `9094` | `9098` | `9294` |
+
+The dashboard at **http://localhost:8088** reads all three WebSocket ports and shows one cluster view.
+
+## Connect clients
+
+<Tabs>
+  <Tab title="From your machine">
+    Give the client every broker's published port:
+
+    ```java
+    DRMQProducer producer = new DRMQProducer("localhost:9092,localhost:9093,localhost:9094");
+    ```
+
+    A broker that is not the leader answers with the leader's address as written in `PEERS`, for example `drmq-2:9092`. Your machine cannot resolve that name, so the client moves on to the next address in your list until it reaches the leader. List all of them.
+  </Tab>
+  <Tab title="From another container">
+    On the same Docker network, use the container names and the internal port:
+
+    ```java
+    DRMQProducer producer = new DRMQProducer("drmq-1:9092,drmq-2:9092,drmq-3:9092");
+    ```
+
+    Redirects to the leader work as they do outside Docker, because the names resolve.
+  </Tab>
+</Tabs>
+
+## Environment variables
+
+The image's entrypoint turns these variables into the broker's command-line flags.
+
+| Variable | Flag | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `NODE_ID` | `--node-id` | `standalone` | Unique node identifier |
+| `PORT` | `--port` | `9092` | Base port for clients and Raft |
+| `ADVERTISED_HOST` | `--host` | container hostname | Name or address other brokers and clients are told to use for this broker |
+| `WS_PORT` | `--ws-port` | `PORT + 200` | Override the WebSocket port |
+| `DATA_DIR` | `--data-dir` | `/data` | Data directory |
+| `PEERS` | `--peers` | none | The other brokers as `id:host:port,...`, for example `2:drmq-2:9092,3:drmq-3:9092` |
+| `METRICS_ENABLED` | `--metrics-enabled` | `true` | Serve Prometheus metrics |
+| `METRICS_PORT` | `--metrics-port` | `9096` | Metrics port |
+| `METRICS_PATH` | `--metrics-path` | `/metrics` | Metrics path |
+| `RAFT_FSYNC_ENABLED` | `--raft-fsync-enabled` | `true` | Fsync the Raft log before acknowledging |
+| `LOG_SEGMENT_FSYNC` | `--log-segment-fsync` | `false` | Fsync message log segments |
+| `RAFT_COMPACT_THRESHOLD` | `--raft-compact-threshold` | `1000` | Raft log entries before compaction |
+| `MAX_DELIVERIES` | `--max-deliveries` | `5` | Delivery attempts before a message goes to the dead-letter queue |
+| `DLQ_TOPIC_PREFIX` | `--dlq-topic-prefix` | `dlq.` | Dead-letter topic prefix |
+| `S3_ARCHIVE_BUCKET` | `--s3-archive-bucket` | none | S3 or MinIO bucket for tiered storage |
+| `S3_ARCHIVE_REGION` | `--s3-archive-region` | `us-east-1` | Region for tiered storage |
+| `S3_ARCHIVE_ENDPOINT` | `--s3-archive-endpoint` | none | Custom endpoint, for MinIO |
+| `TLS_CERT` | `--tls-cert` | none | Path inside the container to the certificate chain; turns TLS on |
+| `TLS_KEY` | `--tls-key` | none | Path to the PKCS#8 private key |
+| `TLS_TRUST_CERT` | `--tls-trust-cert` | JVM trust store | Certificates trusted when connecting to peers |
+| `DRMQ_AUTH_TOKEN` | none | none | Shared secret for every client and peer. The broker reads it directly, so it never shows in the process list |
+| `JAVA_OPTS` | none | `-Xms256m -Xmx2g -XX:+UseG1GC` | JVM flags |
+
+## Brokers on different machines
+
+Set `ADVERTISED_HOST` to the machine's address and list the other brokers by their external addresses:
+
+```yaml
+services:
+  drmq-1:
+    image: 0xuell/drmq:latest
+    ports:
+      - "9092:9092"
+      - "9096:9096"
+      - "9292:9292"
+    environment:
+      NODE_ID: "1"
+      PORT: "9092"
+      ADVERTISED_HOST: "10.0.1.10"
+      PEERS: "2:10.0.1.11:9092,3:10.0.1.12:9092"
+```
+
+Because `PEERS` holds addresses your clients can reach, a redirect to the leader works from outside Docker too.
+
+## TLS and a shared token
+
+Mount the certificate and key, and set the same variables on every broker together. See [Security](/broker/security) for the full walkthrough.
+
+```yaml
+    environment:
+      DRMQ_AUTH_TOKEN: "${DRMQ_AUTH_TOKEN}"
+      TLS_CERT: /certs/cert.pem
+      TLS_KEY: /certs/key-pkcs8.pem
+      TLS_TRUST_CERT: /certs/cert.pem
+    volumes:
+      - ./certs:/certs:ro
+```
+
+In a cluster the certificate must be valid for the container names (`drmq-1`, `drmq-2`, `drmq-3`) as well as the names clients use.
+
+## The dashboard behind Docker
+
+The dashboard decides which broker WebSocket addresses to use in this order:
+
+1. The `?ws=` query parameter, for example `http://localhost:8088?ws=ws://broker1:9292,ws://broker2:9293`. It is saved in the browser.
+2. The value saved from the last `?ws=`.
+3. `VITE_WEBSOCKET_URLS`, baked in when you build the dashboard image.
+4. A guess from the page's host name, on ports `9292`, `9293` and `9294`.
+
+Brokers also tell the dashboard where they think each peer's WebSocket is. Behind Docker port mapping that address is not one your browser can reach, so the dashboard gives up on it after five tries and marks the broker **no feed**. Give it addresses your browser can reach with `?ws=` or `VITE_WEBSOCKET_URLS`.
+
+```bash
+docker build \
+  --build-arg VITE_WEBSOCKET_URLS=ws://my-broker:9292 \
+  -t my-org/drmq-dashboard:latest \
+  ./drmq-dashboard
+```
