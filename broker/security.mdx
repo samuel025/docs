@@ -41,6 +41,22 @@ java -jar drmq-broker.jar --node-id b1 --port 9092 --data-dir /var/lib/drmq \
 
 Prefer the `DRMQ_AUTH_TOKEN` environment variable: a token given with `--auth-token` is visible in the process list. In a properties file the keys are `tls.cert`, `tls.key`, `tls.trust.cert` and `auth.token`.
 
+## Docker
+
+The image maps `TLS_CERT`, `TLS_KEY` and `TLS_TRUST_CERT` to the flags above, and the broker reads `DRMQ_AUTH_TOKEN` directly. Mount the certificate files and set the same values on every container:
+
+```yaml
+    environment:
+      DRMQ_AUTH_TOKEN: "${DRMQ_AUTH_TOKEN}"
+      TLS_CERT: /certs/cert.pem
+      TLS_KEY: /certs/key-pkcs8.pem
+      TLS_TRUST_CERT: /certs/cert.pem
+    volumes:
+      - ./certs:/certs:ro
+```
+
+These variables are in images built from the release after v1.3.0.
+
 ## 3. Connect clients
 
 <CodeGroup>
