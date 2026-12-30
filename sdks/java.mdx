@@ -92,8 +92,20 @@ DRMQProducer producer = new DRMQProducer();
   Asynchronously queues a raw byte payload with an optional routing key. Pass `null` for `key` to omit it.
 </ParamField>
 
+<ParamField path="sendDerived(String topic, byte[] payload, String key, String sourceId, long sourceOffset)" type="CompletableFuture<SendResult>">
+  Sends a message produced while processing another message, numbered by `sourceId` and `sourceOffset` (the input's offset). If the input is delivered again and processed again, the second output is stored once. See [Delivery guarantees](/concepts/delivery-guarantees).
+</ParamField>
+
 <ParamField path="sendAtomic(Map<String, byte[]> payloads)" type="CompletableFuture<Map<String, Long>>">
   Produces messages to multiple distinct topics as a single, atomic operation. Resolves to a map of topic names to their committed log offsets.
+</ParamField>
+
+<ParamField path="setIdempotent(boolean idempotent)" type="void">
+  Turns producer de-duplication on or off. On by default: a message the client resends is stored once.
+</ParamField>
+
+<ParamField path="setDeliveryTimeoutMs(long deliveryTimeoutMs)" type="void">
+  How long a send is retried before its future fails. Default is 30000 (30 seconds).
 </ParamField>
 
 <ParamField path="setLingerMs(long lingerMs)" type="void">

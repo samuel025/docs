@@ -65,6 +65,8 @@ new DRMQProducer(bootstrapServers: string)
 
 Pass a comma-separated string of `host:port` entries. The client picks a random starting entry on construction, providing natural load distribution across cluster nodes.
 
+Two public fields control retries: `idempotent` (default `true`) makes a resent message be stored once, and `deliveryTimeoutMs` (default `30000`) is how long a send is retried before it fails.
+
 ```typescript
 // Single broker — development
 const producer = new DRMQProducer("localhost:9092");

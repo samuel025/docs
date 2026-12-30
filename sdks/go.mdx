@@ -53,6 +53,8 @@ type ProducerConfig struct {
     LingerMs         int64         // Max wait time before flushing (default: 5ms)
     MaxInflight      int           // Max concurrent in-flight batches (default: 5)
     Logger           *slog.Logger  // Optional slog logger (defaults to slog.Default())
+    DisableIdempotence bool        // Turn off de-duplication of resent messages (default: on)
+    DeliveryTimeout  time.Duration // How long a send is retried before it fails (default: 30s)
 }
 ```
 

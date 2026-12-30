@@ -1,10 +1,42 @@
 ---
 title: "DRMQ Delivery Guarantees: Commits, NACKs, and DLQs"
 sidebarTitle: "Delivery Guarantees"
-description: "Explore DRMQ's at-least-once delivery model, commit semantics, NACK and DLQ handling, WAL durability, and strict per-topic message ordering."
+description: "Explore DRMQ's delivery model: de-duplicated producer retries, at-least-once consumption, read-process-write, commit semantics, NACK and DLQ handling, WAL durability, and strict per-topic message ordering."
 ---
 
 DRMQ is designed so that every message you produce is delivered to its consumers — even in the face of consumer crashes, broker restarts, or network disruptions. Understanding exactly what the broker promises (and what it does not) lets you build systems that are both resilient and correct. This page covers the delivery model in detail: when messages are redelivered, how to prevent unwanted duplicates, and what durable persistence means in practice.
+
+## Producer retries do not create duplicates
+
+Producers number every message they send. The leader keeps the producer id and sequence number of each message it has stored, so when a producer resends after a crash, a failover or a lost acknowledgement, the cluster recognises the repeat, stores nothing, and answers with the offset of the first copy. This is on by default in all four clients.
+
+What it covers, and what it does not:
+
+- The log holds each message once, however many times the client sent it. A failed or timed-out send is resent for up to the delivery timeout (30 seconds by default) before the error reaches your code.
+- Atomic sends across topics are numbered the same way, so a retried atomic request is stored once in every topic.
+- A producer process that restarts gets a new producer id, so a message it was still retrying when it died can be stored again.
+- The cluster remembers the most recent sequence numbers of each producer and topic (up to 8,192), not all of them. A broker that rejoins through a snapshot install starts with none.
+- Upgrade every broker before relying on it. A broker on an older version does not record the numbers.
+
+This is separate from delivery to consumers, which stays at-least-once.
+
+## Read, process, write
+
+A pipeline that reads from one topic and writes results to another can produce two outputs for one input: the consumer writes the output, crashes before committing, and the input is delivered again. In the Java client, `sendDerived` numbers the output by the input it came from, so the second output is recognised and stored once.
+
+```java
+for (DRMQConsumer.ConsumedMessage msg : consumer.poll(100, 300)) {
+    byte[] result = transform(msg.payload());
+    producer.sendDerived("invoices", result, null, "billing:orders", msg.offset()).get();
+    consumer.commit("orders", msg.offset() + 1);
+}
+```
+
+`sourceId` names the input (here the group and topic) and `sourceOffset` is the input message's offset.
+
+<Warning>
+  This de-duplicates what is written into DRMQ only. Anything else your code does while processing, such as sending an email or writing to a database, happens again when the input is redelivered. Each input may produce at most one output per topic, and the cluster remembers only recent inputs, so it protects against redelivery, not against reprocessing a long history.
+</Warning>
 
 ## Delivery Semantics: At-Least-Once in Group Mode
 

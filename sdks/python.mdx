@@ -56,6 +56,8 @@ DRMQProducer(bootstrap_servers: str)
 
 Pass a comma-separated string of `host:port` entries. The client picks a random starting entry and walks the list on failure, providing both load balancing and resilience.
 
+Two optional arguments control retries: `idempotent` (default `True`) makes a resent message be stored once, and `delivery_timeout_ms` (default `30000`) is how long a send is retried before it fails.
+
 ```python
 # Single broker — development
 producer = DRMQProducer("localhost:9092")
