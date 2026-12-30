@@ -1,0 +1,109 @@
+---
+title: "Security: TLS and Authentication"
+description: "Encrypt DRMQ connections with TLS and require a shared token from every client and broker."
+---
+
+DRMQ can encrypt connections with TLS and require a shared token from every client and every other broker. Both are **off by default**, so an existing deployment behaves as before until you turn them on.
+
+<Warning>
+  Enable it on every broker together. A broker that requires a token refuses peers that do not send one, so restarting brokers one at a time splits the cluster until the last one has the same settings.
+</Warning>
+
+## What it protects
+
+- **TLS** encrypts the broker port, which carries client traffic and the traffic between brokers (Raft votes, log replication and snapshots).
+- **The token** must be the first thing a connection sends. Anything else gets an error and the connection is closed, so a stranger cannot produce, consume, change offsets or send Raft messages.
+- **The admin HTTP API** (port + 300, used by the dashboard) accepts the same token as `Authorization: Bearer <token>`.
+
+## 1. Make a certificate
+
+Clients check that the certificate is valid for the host name they connect to, and brokers do the same for the host names in `--peers`. List every such name in `subjectAltName`.
+
+```bash
+# One certificate valid for every name your brokers and clients use to reach them
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 \
+  -subj "/CN=drmq" -addext "subjectAltName=DNS:broker1,DNS:broker2,DNS:broker3,DNS:localhost,IP:127.0.0.1"
+
+# The broker reads the key as PKCS#8
+openssl pkcs8 -topk8 -nocrypt -in key.pem -out key-pkcs8.pem
+```
+
+## 2. Start the brokers
+
+Give every broker the same token and a certificate. `--tls-trust-cert` tells a broker which certificates to trust when it connects to its peers: the shared certificate, or your CA. Without it a broker only trusts certificates from public authorities, so a self-signed or private-CA setup needs it.
+
+```bash
+export DRMQ_AUTH_TOKEN='a-long-random-string'
+java -jar drmq-broker.jar --node-id b1 --port 9092 --data-dir /var/lib/drmq \
+  --peers b2:broker2:9092,b3:broker3:9092 \
+  --tls-cert cert.pem --tls-key key-pkcs8.pem --tls-trust-cert cert.pem
+```
+
+Prefer the `DRMQ_AUTH_TOKEN` environment variable: a token given with `--auth-token` is visible in the process list. In a properties file the keys are `tls.cert`, `tls.key`, `tls.trust.cert` and `auth.token`.
+
+## 3. Connect clients
+
+<CodeGroup>
+
+```java Java
+// import com.drmq.protocol.security.ConnectionSecurity;
+ConnectionSecurity security =
+    ConnectionSecurity.tlsTrusting(Path.of("cert.pem"), "a-long-random-string");
+
+DRMQProducer producer = new DRMQProducer("broker1:9092,broker2:9092,broker3:9092");
+producer.setSecurity(security);
+producer.connect();
+
+DRMQConsumer consumer = new DRMQConsumer("broker1:9092,broker2:9092,broker3:9092", "orders-group");
+consumer.setSecurity(security);
+consumer.connect();
+```
+
+```go Go
+pool := x509.NewCertPool()
+pem, _ := os.ReadFile("cert.pem")
+pool.AppendCertsFromPEM(pem)
+
+producer, err := drmq.NewProducer(drmq.ProducerConfig{
+    BootstrapServers: "broker1:9092,broker2:9092,broker3:9092",
+    TLSConfig:        &tls.Config{RootCAs: pool},
+    AuthToken:        "a-long-random-string",
+})
+// A refused token returns an error that satisfies errors.Is(err, drmq.ErrAuthenticationFailed).
+```
+
+```python Python
+import ssl
+from drmq_client import DRMQProducer, DRMQConsumer
+
+context = ssl.create_default_context(cafile="cert.pem")
+producer = DRMQProducer("broker1:9092,broker2:9092", ssl_context=context, auth_token="a-long-random-string")
+consumer = DRMQConsumer("broker1:9092,broker2:9092", group_id="orders-group",
+                        ssl_context=context, auth_token="a-long-random-string")
+# A refused token raises DRMQAuthenticationError.
+```
+
+```typescript TypeScript
+import * as fs from 'fs';
+import { DRMQProducer, DRMQConsumer } from 'drmq-ts-client';
+
+const security = { tls: { ca: fs.readFileSync('cert.pem') }, authToken: 'a-long-random-string' };
+const producer = new DRMQProducer('broker1:9092,broker2:9092', security);
+const consumer = new DRMQConsumer('broker1:9092,broker2:9092', 'orders-group', 'consumer-1', security);
+// A refused token rejects with DRMQAuthenticationError.
+```
+
+</CodeGroup>
+
+A refused token fails at once. Clients do not retry it, because every broker would refuse it too. TLS and the token are independent: you can use either alone.
+
+## Admin API and the dashboard
+
+With `--auth-token` set, that token is the only one the admin API accepts. Without it the API still requires a bearer token, but the built-in value (`admin-secret-token`, or the `drmq.admin.token` system property) is public, so set `--auth-token` on any broker that anyone else can reach. The dashboard's Topics and Consumers pages send the token saved in your browser and show a field to enter it when the broker asks.
+
+## What it does not do
+
+- There is one shared token, not per-client identities, and no per-topic permissions.
+- The admin HTTP API and the dashboard WebSocket are plain HTTP and WebSocket even when TLS is on, so the admin token travels unencrypted. Reach them over a private network or put a TLS proxy in front.
+- The dashboard WebSocket (port + 200) and the Prometheus metrics port stay open. They carry rates, latencies and node status, not message contents.
+- Certificates and the token are read at startup, so changing them needs a restart.

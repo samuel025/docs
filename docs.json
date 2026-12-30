@@ -48,7 +48,8 @@
             "pages": [
               "broker/single-node",
               "broker/cluster-setup",
-              "broker/configuration-reference"
+              "broker/configuration-reference",
+              "broker/security"
             ]
           },
           {

@@ -123,6 +123,28 @@ InfinityLog allows the broker to natively archive deleted `.log` segments to any
 
 ---
 
+## Security
+
+See [Security](/broker/security) for a full walkthrough.
+
+<ParamField path="--tls-cert" type="path">
+  PEM certificate chain this broker presents to clients and to other brokers. Setting it turns TLS on for the broker port and needs `--tls-key`.
+</ParamField>
+
+<ParamField path="--tls-key" type="path">
+  The private key for `--tls-cert`, in PKCS#8 PEM format.
+</ParamField>
+
+<ParamField path="--tls-trust-cert" type="path">
+  PEM file of the certificates this broker trusts when it connects to its peers: your CA or the shared self-signed certificate. Defaults to the JVM's trust store. Needs TLS to be enabled.
+</ParamField>
+
+<ParamField path="--auth-token" type="string">
+  A shared secret every client and peer must send first. Also the bearer token for the admin HTTP API. Defaults to the `DRMQ_AUTH_TOKEN` environment variable; prefer that, because a flag value shows in the process list. In a properties file: `tls.cert`, `tls.key`, `tls.trust.cert`, `auth.token`.
+</ParamField>
+
+---
+
 ## Cluster and Raft
 
 <ParamField path="--peers" type="string">
@@ -247,3 +269,7 @@ This example uses:
 | `--s3-archive-endpoint`| string | _(none)_ | Custom S3 endpoint URL |
 | `--s3-timeout-ms` | long | `120000` | Timeout for one S3 request |
 | `--s3-max-restored-segments` | int | `16` | Archived segments kept on local disk after a read |
+| `--tls-cert` | path | _(none)_ | PEM certificate chain; enables TLS |
+| `--tls-key` | path | _(none)_ | PKCS#8 PEM private key |
+| `--tls-trust-cert` | path | _(JVM trust)_ | Certificates trusted when connecting to peers |
+| `--auth-token` | string | `$DRMQ_AUTH_TOKEN` | Shared secret required from every client and peer |
