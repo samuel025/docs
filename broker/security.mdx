@@ -1,9 +1,9 @@
 ---
 title: "Security: TLS and Authentication"
-description: "Encrypt DRMQ connections with TLS and require a shared token from every client and broker."
+description: "Encrypt DRMQ connections with TLS, require a shared token from every client and broker, and keep clients from acting as brokers with a separate peer token."
 ---
 
-DRMQ can encrypt connections with TLS and require a shared token from every client and every other broker. Both are **off by default**, so an existing deployment behaves as before until you turn them on.
+DRMQ can encrypt connections with TLS and require a shared token from every client and every other broker. A second, separate token keeps clients from acting as brokers. All of them are **off by default**, so an existing deployment behaves as before until you turn them on.
 
 <Warning>
   Enable it on every broker together. A broker that requires a token refuses peers that do not send one, so restarting brokers one at a time splits the cluster until the last one has the same settings.
@@ -12,7 +12,8 @@ DRMQ can encrypt connections with TLS and require a shared token from every clie
 ## What it protects
 
 - **TLS** encrypts the broker port, which carries client traffic and the traffic between brokers (Raft votes, log replication and snapshots).
-- **The token** must be the first thing a connection sends. Anything else gets an error and the connection is closed, so a stranger cannot produce, consume, change offsets or send Raft messages.
+- **The token** must be the first thing a connection sends. Anything else gets an error and the connection is closed, so a stranger cannot produce, consume or change offsets.
+- **The peer token** (optional, see [below](#keep-clients-from-acting-as-brokers-the-peer-token)) decides who may send the messages brokers use to talk to each other. Without it, anyone who holds the client token can send them too.
 - **The admin HTTP API** (port + 300, used by the dashboard) accepts the same token as `Authorization: Bearer <token>`.
 
 ## 1. Make a certificate
@@ -41,6 +42,60 @@ java -jar drmq-broker.jar --node-id b1 --port 9092 --data-dir /var/lib/drmq \
 
 Prefer the `DRMQ_AUTH_TOKEN` environment variable: a token given with `--auth-token` is visible in the process list. In a properties file the keys are `tls.cert`, `tls.key`, `tls.trust.cert` and `auth.token`.
 
+## Keep clients from acting as brokers: the peer token
+
+Brokers talk to each other on the same port that clients use. They exchange votes (who is the leader), heartbeats and log entries (the copies of your messages), and snapshots (a catch-up copy for a broker that fell behind). These are called **Raft messages**.
+
+With only `DRMQ_AUTH_TOKEN` set, every holder of that token is trusted the same way. That includes every application that produces or consumes. Such an application, or anyone who steals the token from one, could:
+
+- Send a vote request with a very high term number to knock the current leader out of office, over and over.
+- Pose as the leader and send a follower log entries, which the follower then stores and applies.
+
+The **peer token** closes this. It is a second secret that only your brokers know.
+
+### How it works
+
+1. You give every broker the same `DRMQ_PEER_TOKEN`, different from `DRMQ_AUTH_TOKEN`.
+2. When a broker connects to another broker, it presents the peer token instead of the client token.
+3. A broker accepts Raft messages only on a connection that presented the peer token. On any other connection, it replies that a peer credential is required and closes the connection.
+
+| The connection presented | Produce, consume, commit | Raft messages |
+| --- | --- | --- |
+| Nothing (when no token is required) | Yes | No |
+| The client token | Yes | **No** |
+| The peer token | Yes | Yes |
+
+Applications never need the peer token, so never give it to one.
+
+### Turn it on
+
+Set the same value on every broker, next to the client token:
+
+```bash
+export DRMQ_AUTH_TOKEN='a-long-random-string'
+export DRMQ_PEER_TOKEN='a-different-long-random-string'
+java -jar drmq-broker.jar --node-id b1 --port 9092 --data-dir /var/lib/drmq \
+  --peers b2:broker2:9092,b3:broker3:9092
+```
+
+Prefer the `DRMQ_PEER_TOKEN` environment variable: a value given with `--peer-token` is visible in the process list. In a properties file the key is `peer.token`.
+
+<Warning>
+  Set it on every broker together. A broker that has a peer token refuses Raft messages from a peer that does not present it, so restarting brokers one at a time splits the cluster until the last one has the same settings.
+</Warning>
+
+### A second safeguard that needs no setup
+
+Whether or not you set a peer token, a broker now ignores any vote, heartbeat or snapshot message from a sender that is not listed in its `--peers`. It does this before it changes its term or its log. This stops a stranger who guesses nothing about your tokens from disturbing the cluster. It does not stop a client that has the client token and uses a real broker's name, which is why the peer token exists.
+
+### If you do not set a peer token
+
+Nothing changes. Brokers keep using the client token with each other, and any holder of it can send Raft messages. A broker running in cluster mode without a peer token writes this warning at startup:
+
+```text
+No --peer-token / DRMQ_PEER_TOKEN set: Raft RPCs are accepted from any connection that passes client authentication, so a client can act as a peer
+```
+
 ## Docker
 
 The image maps `TLS_CERT`, `TLS_KEY` and `TLS_TRUST_CERT` to the flags above, and the broker reads `DRMQ_AUTH_TOKEN` directly. Mount the certificate files and set the same values on every container:
@@ -55,7 +110,7 @@ The image maps `TLS_CERT`, `TLS_KEY` and `TLS_TRUST_CERT` to the flags above, an
       - ./certs:/certs:ro
 ```
 
-These variables are in images built from the release after v1.3.0.
+These variables are in images built from the release after v1.3.0. The broker reads `DRMQ_AUTH_TOKEN` and `DRMQ_PEER_TOKEN` directly, so set the peer token the same way: `DRMQ_PEER_TOKEN: "${DRMQ_PEER_TOKEN}"` on every broker container.
 
 ## 3. Connect clients
 
@@ -119,7 +174,8 @@ With `--auth-token` set, that token is the only one the admin API accepts. Witho
 
 ## What it does not do
 
-- There is one shared token, not per-client identities, and no per-topic permissions.
+- There is one shared client token, not per-client identities, and no per-topic permissions.
+- The peer token is one secret shared by all brokers. It separates brokers from clients, but it does not tell one broker from another, and it is not mutual TLS: brokers do not check each other's certificates.
 - The admin HTTP API and the dashboard WebSocket are plain HTTP and WebSocket even when TLS is on, so the admin token travels unencrypted. Reach them over a private network or put a TLS proxy in front.
 - The dashboard WebSocket (port + 200) and the Prometheus metrics port stay open. They carry rates, latencies and node status, not message contents.
 - Certificates and the token are read at startup, so changing them needs a restart.

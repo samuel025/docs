@@ -113,6 +113,8 @@ Clients experience this as a brief period of `NOT_LEADER` responses followed by 
 
 A broker running without any `--peers` argument treats itself as the sole node and skips all Raft overhead: no election timers, no replication, and no quorum requirement. To enable cluster mode, provide at least two peers when starting each broker node.
 
+Single-node mode still protects producers from duplicates. The broker records each message's producer id and sequence number in its log and rebuilds that record at startup, so a producer that resends after a lost acknowledgement does not create a second copy. See [Delivery guarantees](/concepts/delivery-guarantees).
+
 ## Configuring a Cluster
 
 Start each broker node with a unique `--node-id`, its own `--port` and `--data-dir`, and the `--peers` list of all other nodes in the cluster. The format for each peer is `<nodeId>:<host>:<port>`.
@@ -159,3 +161,12 @@ For the full metrics reference including request latency timers and connection c
 ## Securing a cluster
 
 TLS and a shared token also cover the traffic between brokers, so every broker must be started with the same token and a certificate valid for the host names in `--peers`. Turn them on for all brokers together: a broker that requires a token refuses peers that do not send one. See [Security](/broker/security).
+
+Brokers and clients share one port, so by default any client that holds the token could send the messages brokers use to elect a leader and replicate data. Set a separate `DRMQ_PEER_TOKEN` on every broker to stop that: Raft messages are then accepted only on connections that present the peer token. Whether or not you set it, a broker ignores Raft messages from any sender that is not in its `--peers` list.
+
+## Votes and the log are saved before they count
+
+Raft needs two promises to hold across crashes. A node must never vote twice in the same term, and a follower must never confirm an entry it has not saved. DRMQ now enforces both:
+
+- **A vote is written to disk before it is granted.** If the write fails, the broker refuses the vote, and it does not give that term's vote to anyone else. The candidate can ask again once the disk recovers. A broker also does not start an election when it cannot record its own vote.
+- **A follower confirms entries only after they are on disk.** The disk sync happens after the broker's internal lock is released, so a slow disk on one follower does not stop that broker from answering votes and heartbeats while it waits. The reply to the leader is still sent only after the sync finishes, and a failed sync turns it into a rejection.

@@ -10,7 +10,21 @@ When a consumer encounters a message it cannot process — a malformed payload, 
 
 Every time a consumer calls `nack()` on a message, the broker increments that message's delivery failure counter. Once the counter reaches the configured maximum (default **5**), the broker routes the message to a dedicated DLQ topic instead of requeueing it. The consumer group's offset advances past that message, unblocking all subsequent messages.
 
-### DLQ topic naming
+### What happens when the leader changes
+
+In a cluster, the broker that is the leader keeps track of how many times each message has been delivered. If it fails or loses leadership while a message is being dead-lettered, the next leader carries on without losing track:
+
+- **The delivery count carries over.** Every count change is replicated to all brokers, so a message with three failed deliveries still has three when a new leader takes over. It is not given a fresh set of attempts.
+- **The message is written to the DLQ once.** The write to the DLQ topic is numbered with the group, the topic and the message's offset. If the new leader repeats the write, the broker recognises it and stores nothing.
+- **The message does not come back.** That same numbered write marks the offset as dead-lettered. If the group's offset had not yet moved past it, the broker skips the message and moves the group past it on the next delivery.
+
+This applies to a single broker too: a message that was written to the DLQ is never delivered again, even if the broker restarted before the group's offset was saved.
+
+<Note>
+  Delivery counts are kept in memory on each broker and are not part of a snapshot. If a broker is rebuilt from a snapshot, or the whole cluster restarts, the counts for messages still in flight begin again at zero. Those messages simply get extra attempts before they are dead-lettered.
+</Note>
+
+## DLQ topic naming
 
 DLQ topics follow the pattern `dlq.<group>.<topic>`. For example, if your consumer group is `order-processors` and the source topic is `orders`, failed messages land in:
 

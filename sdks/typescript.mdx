@@ -85,6 +85,10 @@ const producer = new DRMQProducer("broker1:9092,broker2:9093,broker3:9094");
   Asynchronously queues `payload` to `topic`. Optionally attach a routing `key`. Returns a `ProduceResponse` — check `.success` before using `.offset`. The client handles leader redirection and connection failover internally.
 </ParamField>
 
+<ParamField path="await sendDerived(topic: string, payload: Uint8Array, key: string | undefined, sourceId: string, sourceOffset: number)" type="Promise<SendResult>">
+  Sends a message produced while processing another message, numbered by `sourceId` and `sourceOffset` (the input's offset). If the input is delivered again and processed again, the second output is stored once. The number is the same as in the Java client. See [Delivery guarantees](/concepts/delivery-guarantees).
+</ParamField>
+
 <ParamField path="await sendAtomic(payloads: Record<string, Uint8Array>)" type="Promise<Record<string, number>>">
   Produces messages to multiple distinct topics as a single, atomic operation. Resolves to a record mapping topic names to their committed offsets.
 </ParamField>

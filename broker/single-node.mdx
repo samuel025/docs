@@ -20,6 +20,10 @@ Single-node mode runs the broker as a standalone process with no Raft cluster pe
   </Card>
 </CardGroup>
 
+<Note>
+  Even on one broker, a producer that resends a message after a lost acknowledgement does not create a duplicate. The broker records the producer id and sequence number with each message and rebuilds that record when it starts.
+</Note>
+
 <Warning>
   Single-node mode is **not fault-tolerant**. If the broker process crashes or the host fails, any messages not yet flushed to disk may be lost and the broker will be unavailable until you restart it. For production workloads requiring high availability, use [cluster mode](/broker/cluster-setup) instead.
 </Warning>

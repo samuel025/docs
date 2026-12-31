@@ -8,21 +8,23 @@ DRMQ is designed so that every message you produce is delivered to its consumers
 
 ## Producer retries do not create duplicates
 
-Producers number every message they send. The leader keeps the producer id and sequence number of each message it has stored, so when a producer resends after a crash, a failover or a lost acknowledgement, the cluster recognises the repeat, stores nothing, and answers with the offset of the first copy. This is on by default in all four clients.
+Producers number every message they send. The broker keeps the producer id and sequence number of each message it has stored, so when a producer resends after a crash, a failover or a lost acknowledgement, the broker recognises the repeat, stores nothing, and answers with the offset of the first copy. This is on by default in all four clients, and it works the same on a single broker and in a cluster.
 
 What it covers, and what it does not:
 
 - The log holds each message once, however many times the client sent it. A failed or timed-out send is resent for up to the delivery timeout (30 seconds by default) before the error reaches your code.
 - Atomic sends across topics are numbered the same way, so a retried atomic request is stored once in every topic.
 - A producer process that restarts gets a new producer id, so a message it was still retrying when it died can be stored again.
-- The cluster remembers the most recent sequence numbers of each producer and topic (up to 8,192), not all of them. A broker that rejoins through a snapshot install starts with none.
+- The broker remembers the most recent sequence numbers of each producer and topic (up to 8,192), not all of them. A broker that rejoins a cluster through a snapshot install starts with none.
+- A single broker (started without `--peers`) rebuilds its record of sequence numbers from its log at startup, so a restart does not make a resend look new. For this to work, the messages must have been written by a version that stores the producer id with each message. Older messages carry none and cannot be matched.
+- On a single broker, an atomic send across several topics is not crash-safe: a crash in the middle can leave it stored in some topics and not others, and the retry then fills in the rest. In a cluster the whole request is one replicated entry.
 - Upgrade every broker before relying on it. A broker on an older version does not record the numbers.
 
 This is separate from delivery to consumers, which stays at-least-once.
 
 ## Read, process, write
 
-A pipeline that reads from one topic and writes results to another can produce two outputs for one input: the consumer writes the output, crashes before committing, and the input is delivered again. In the Java client, `sendDerived` numbers the output by the input it came from, so the second output is recognised and stored once.
+A pipeline that reads from one topic and writes results to another can produce two outputs for one input: the consumer writes the output, crashes before committing, and the input is delivered again. `sendDerived` numbers the output by the input it came from, so the second output is recognised and stored once. It is available in the Java, Go, Python and TypeScript clients, and the number it produces is the same in all four. A pipeline can therefore be moved from one language to another without losing protection.
 
 ```java
 for (DRMQConsumer.ConsumedMessage msg : consumer.poll(100, 300)) {
@@ -142,6 +144,16 @@ for (DRMQConsumer.ConsumedMessage msg : messages) {
 ```
 
 `nack()` returns `true` when the message has been routed to the DLQ, and `false` when it has been requeued for another delivery attempt. Without explicit `nack()` calls, uncommitted messages are requeued indefinitely on consumer crash — calling `nack()` is how you signal intentional rejection.
+
+### Leader changes do not lose delivery counts or duplicate dead letters
+
+Moving a message to the DLQ takes two steps: write it to the DLQ topic, then move the group past it. The broker can fail between the two, and the delivery count used to live only in the leader's memory. Both are now handled:
+
+- **Each dead-letter write is numbered**, using an id built from the group and the topic, and the source offset as the sequence. If the new leader repeats the write after a failover, it is recognised as a repeat, so the DLQ holds the message once.
+- **A dead-lettered message is never delivered again.** The record of that numbered write tells the broker the message was already dead-lettered, so it skips that offset and moves the group past it, even when the second step was lost.
+- **Delivery counts are replicated.** Each count change is written through the Raft log, every broker keeps the counts in memory, and a new leader starts from them. A message that was delivered three times before the leader failed still has three deliveries behind it afterwards, so it reaches the DLQ at the right moment instead of getting a fresh set of attempts.
+
+Counts are held in memory on each broker. They are not saved in a snapshot, so a broker that is rebuilt from a snapshot, or restarted after the whole cluster was down, counts those messages from zero again. The cost is a few extra delivery attempts, never a lost or duplicated message.
 
 <Warning>
   `nack()` is only available in group mode. Calling it on a single-mode consumer throws `IllegalStateException`. In single mode, you control exactly which offsets you fetch, so you can simply skip a bad offset by committing past it.

@@ -42,6 +42,7 @@ tls.cert=/etc/drmq/cert.pem
 tls.key=/etc/drmq/key-pkcs8.pem
 tls.trust.cert=/etc/drmq/cert.pem
 # auth.token=...   prefer the DRMQ_AUTH_TOKEN environment variable (see below)
+# peer.token=...   prefer the DRMQ_PEER_TOKEN environment variable (see below)
 ```
 
 <Warning>
@@ -154,6 +155,10 @@ See [Security](/broker/security) for a full walkthrough.
 
 <ParamField path="--auth-token" type="string">
   A shared secret every client and peer must send first. Also the bearer token for the admin HTTP API. Defaults to the `DRMQ_AUTH_TOKEN` environment variable; prefer that, because a flag value shows in the process list. In a properties file: `tls.cert`, `tls.key`, `tls.trust.cert`, `auth.token`.
+</ParamField>
+
+<ParamField path="--peer-token" type="string">
+  A second secret that only the cluster's brokers know. When it is set, a broker accepts Raft messages (votes, log replication and snapshots) only on connections that presented it, and brokers present it when they connect to each other. A client that holds only the client token can no longer act as a broker. Set the same value on every broker. Defaults to the `DRMQ_PEER_TOKEN` environment variable; prefer that, because a flag value shows in the process list. In a properties file: `peer.token`. See [Security](/broker/security).
 </ParamField>
 
 ---
@@ -288,3 +293,4 @@ To secure the node, add `--tls-cert`, `--tls-key` and `--tls-trust-cert`, and ex
 | `--tls-key` | path | _(none)_ | PKCS#8 PEM private key |
 | `--tls-trust-cert` | path | _(JVM trust)_ | Certificates trusted when connecting to peers |
 | `--auth-token` | string | `$DRMQ_AUTH_TOKEN` | Shared secret required from every client and peer |
+| `--peer-token` | string | `$DRMQ_PEER_TOKEN` | Secret only brokers know; Raft messages need it |

@@ -100,6 +100,10 @@ if err := producer.Connect(); err != nil {
   Asynchronously enqueues a byte payload with an optional partition routing `key`. Returns a `*SendFuture`.
 </ParamField>
 
+<ParamField path="SendDerived(topic string, payload []byte, key string, sourceID string, sourceOffset int64)" type="*SendFuture">
+  Sends a message produced while processing another message, numbered by `sourceID` and `sourceOffset` (the input's offset). If the input is delivered again and processed again, the second output is stored once. The number is the same as in the Java client. See [Delivery guarantees](/concepts/delivery-guarantees).
+</ParamField>
+
 <ParamField path="SendAtomic(topicPayloads map[string][]byte)" type="*AtomicSendFuture">
   Sends a cross-topic atomic batch. Guaranteed to commit or fail across all target topics as a single Raft unit without external 2PC coordinators.
 </ParamField>

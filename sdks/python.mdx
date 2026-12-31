@@ -76,6 +76,10 @@ producer = DRMQProducer("broker1:9092,broker2:9093,broker3:9094")
   Asynchronously queues `payload` to `topic`. Optionally attach a routing `key`. Returns a `Future` resolving to a `ProduceResponse` — check `.success` before reading `.offset`. The client retries up to five times, rotating bootstrap servers and following leader redirects automatically.
 </ParamField>
 
+<ParamField path="send_derived(topic: str, payload: bytes, key: Optional[str], source_id: str, source_offset: int)" type="concurrent.futures.Future">
+  Sends a message produced while processing another message, numbered by `source_id` and `source_offset` (the input's offset). If the input is delivered again and processed again, the second output is stored once. The number is the same as in the Java client. See [Delivery guarantees](/concepts/delivery-guarantees).
+</ParamField>
+
 <ParamField path="send_atomic(batch: dict)" type="concurrent.futures.Future">
   Produces messages to multiple distinct topics as a single, atomic operation. Accepts a dictionary of topic names to payloads and returns a `Future` resolving to a dictionary of topic names to their committed offsets.
 </ParamField>
