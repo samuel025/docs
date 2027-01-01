@@ -15,7 +15,7 @@ What it covers, and what it does not:
 - The log holds each message once, however many times the client sent it. A failed or timed-out send is resent for up to the delivery timeout (30 seconds by default) before the error reaches your code.
 - Atomic sends across topics are numbered the same way, so a retried atomic request is stored once in every topic.
 - A producer process that restarts gets a new producer id, so a message it was still retrying when it died can be stored again.
-- The broker remembers the most recent sequence numbers of each producer and topic (up to 8,192), not all of them. A broker that rejoins a cluster through a snapshot install starts with none.
+- The broker remembers the most recent sequence numbers of each producer and topic (up to 8,192), not all of them. A broker that catches up through a snapshot receives the most recent 2,048 of each from the leader, so it recognises recent resends but not older ones. A leader on an older version does not send them, and the broker then starts with none.
 - A single broker (started without `--peers`) rebuilds its record of sequence numbers from its log at startup, so a restart does not make a resend look new. For this to work, the messages must have been written by a version that stores the producer id with each message. Older messages carry none and cannot be matched.
 - On a single broker, an atomic send across several topics is not crash-safe: a crash in the middle can leave it stored in some topics and not others, and the retry then fills in the rest. In a cluster the whole request is one replicated entry.
 - Upgrade every broker before relying on it. A broker on an older version does not record the numbers.
@@ -153,7 +153,7 @@ Moving a message to the DLQ takes two steps: write it to the DLQ topic, then mov
 - **A dead-lettered message is never delivered again.** The record of that numbered write tells the broker the message was already dead-lettered, so it skips that offset and moves the group past it, even when the second step was lost.
 - **Delivery counts are replicated.** Each count change is written through the Raft log, every broker keeps the counts in memory, and a new leader starts from them. A message that was delivered three times before the leader failed still has three deliveries behind it afterwards, so it reaches the DLQ at the right moment instead of getting a fresh set of attempts.
 
-Counts are held in memory on each broker. They are not saved in a snapshot, so a broker that is rebuilt from a snapshot, or restarted after the whole cluster was down, counts those messages from zero again. The cost is a few extra delivery attempts, never a lost or duplicated message.
+Counts are held in memory on each broker. A broker that catches up through a snapshot receives them from the leader, so it keeps the counts too. They are not written to disk, so when the whole cluster restarts, the counts for messages still in flight begin again at zero. The cost is a few extra delivery attempts, never a lost or duplicated message.
 
 <Warning>
   `nack()` is only available in group mode. Calling it on a single-mode consumer throws `IllegalStateException`. In single mode, you control exactly which offsets you fetch, so you can simply skip a bad offset by committing past it.
